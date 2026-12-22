@@ -21,7 +21,7 @@ private fun unpack(value: String): MailSettings {
 }
 
 @Composable
-fun App(vault: SettingsVault) {
+fun EmailSettings(vault: SettingsVault, onDone: () -> Unit) {
     val loaded = remember(vault) { runCatching { vault.read().takeIf(String::isNotEmpty)?.let(::unpack) } }
     val saved = loaded.getOrNull()
     var gmail by remember { mutableStateOf(saved?.gmail ?: true) }
@@ -35,6 +35,7 @@ fun App(vault: SettingsVault) {
     MaterialTheme {
         Column(Modifier.fillMaxSize().safeContentPadding().verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = onDone) { Text("Back") }
             Text("Email settings", style = MaterialTheme.typography.headlineMedium)
             Row {
                 FilterChip(gmail, { gmail = true }, { Text("Gmail") })
@@ -64,6 +65,7 @@ fun App(vault: SettingsVault) {
                 status = try {
                     settings.validate()
                     vault.save(settings.pack())
+                    onDone()
                     "Settings saved"
                 } catch (_: IllegalArgumentException) {
                     "Check your email settings"
