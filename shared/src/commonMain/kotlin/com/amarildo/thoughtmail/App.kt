@@ -1,49 +1,77 @@
 package com.amarildo.thoughtmail
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.safeContentPadding
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
-import org.jetbrains.compose.resources.painterResource
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import kotlin.io.encoding.Base64
 
-import thoughtmail.shared.generated.resources.Res
-import thoughtmail.shared.generated.resources.compose_multiplatform
+// Encoding preserves field boundaries. The platform vault protects the entire value.
+private fun MailSettings.pack() = listOf(gmail.toString(), address, host, port.toString(),
+    startTls.toString(), username, password).joinToString(".") { Base64.encode(it.encodeToByteArray()) }
+
+private fun unpack(value: String): MailSettings {
+    val fields = value.split('.').map { Base64.decode(it).decodeToString() }
+    return MailSettings(fields[0].toBooleanStrict(), fields[1], fields[2], fields[3].toInt(),
+        fields[4].toBooleanStrict(), fields[5], fields[6]).also { it.validate() }
+}
 
 @Composable
-@Preview
-fun App() {
+fun App(vault: SettingsVault) {
+    val loaded = remember(vault) { runCatching { vault.read().takeIf(String::isNotEmpty)?.let(::unpack) } }
+    val saved = loaded.getOrNull()
+    var gmail by remember { mutableStateOf(saved?.gmail ?: true) }
+    var email by remember { mutableStateOf(saved?.address.orEmpty()) }
+    var host by remember { mutableStateOf(saved?.host.orEmpty()) }
+    var port by remember { mutableStateOf((saved?.port ?: 465).toString()) }
+    var startTls by remember { mutableStateOf(saved?.startTls ?: false) }
+    var username by remember { mutableStateOf(saved?.username.orEmpty()) }
+    var password by remember { mutableStateOf(saved?.password.orEmpty()) }
+    var status by remember { mutableStateOf(if (loaded.isFailure) "Couldn’t load settings" else "") }
     MaterialTheme {
-        var showContent by remember { mutableStateOf(false) }
-        Column(
-            modifier = Modifier
-                .background(MaterialTheme.colorScheme.primaryContainer)
-                .safeContentPadding()
-                .fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Button(onClick = { showContent = !showContent }) {
-                Text("Click me!")
+        Column(Modifier.fillMaxSize().safeContentPadding().verticalScroll(rememberScrollState()).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Email settings", style = MaterialTheme.typography.headlineMedium)
+            Row {
+                FilterChip(gmail, { gmail = true }, { Text("Gmail") })
+                Spacer(Modifier.width(8.dp))
+                FilterChip(!gmail, { gmail = false }, { Text("Other provider") })
             }
-            AnimatedVisibility(showContent) {
-                val greeting = remember { Greeting().greet() }
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Image(painterResource(Res.drawable.compose_multiplatform), null)
-                    Text("Compose: $greeting")
+            OutlinedTextField(email, {
+                if (username == email) username = it
+                email = it
+            }, label = { Text("Email address") }, singleLine = true)
+            if (!gmail) {
+                OutlinedTextField(host, { host = it }, label = { Text("SMTP host") }, singleLine = true)
+                Row {
+                    FilterChip(!startTls, { startTls = false; port = "465" }, { Text("TLS") })
+                    Spacer(Modifier.width(8.dp))
+                    FilterChip(startTls, { startTls = true; port = "587" }, { Text("STARTTLS") })
                 }
+                OutlinedTextField(port, { port = it }, label = { Text("Port") }, singleLine = true)
+                OutlinedTextField(username, { username = it }, label = { Text("SMTP username") }, singleLine = true)
             }
+            OutlinedTextField(password, { password = it }, label = { Text(if (gmail) "App password" else "Password") },
+                visualTransformation = PasswordVisualTransformation(), singleLine = true)
+            Button(onClick = {
+                val settings = MailSettings(gmail, email.trim(), if (gmail) "smtp.gmail.com" else host.trim(),
+                    if (gmail) 465 else port.toIntOrNull() ?: 0, !gmail && startTls,
+                    if (gmail) email.trim() else username.trim(), password)
+                status = try {
+                    settings.validate()
+                    vault.save(settings.pack())
+                    "Settings saved"
+                } catch (_: IllegalArgumentException) {
+                    "Check your email settings"
+                } catch (_: Exception) {
+                    "Couldn’t save settings"
+                }
+            }) { Text("Save") }
+            if (status.isNotEmpty()) Text(status)
         }
     }
 }
