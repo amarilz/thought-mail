@@ -14,6 +14,8 @@ final class AppleSmtpChannel: NSObject, SmtpChannel {
         input = reader
         output = writer
         super.init()
+        input.schedule(in: .current, forMode: .default)
+        output.schedule(in: .current, forMode: .default)
         input.open()
         output.open()
     }
@@ -25,10 +27,25 @@ final class AppleSmtpChannel: NSObject, SmtpChannel {
         }
     }
 
+    private func wait(for stream: Stream, until deadline: TimeInterval, ready: () -> Bool) throws {
+        while !ready() {
+            switch stream.streamStatus {
+            case .closed, .atEnd, .error:
+                throw stream.streamError ?? URLError(.networkConnectionLost)
+            default:
+                break
+            }
+            guard ProcessInfo.processInfo.systemUptime < deadline else { throw URLError(.timedOut) }
+            _ = RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.02))
+        }
+    }
+
     func line() throws -> String {
+        let deadline = ProcessInfo.processInfo.systemUptime + 15
         var bytes = [UInt8]()
         var byte: UInt8 = 0
         while bytes.count < 2048 {
+            try wait(for: input, until: deadline) { input.hasBytesAvailable }
             guard input.read(&byte, maxLength: 1) == 1 else {
                 throw input.streamError ?? URLError(.networkConnectionLost)
             }
@@ -39,10 +56,12 @@ final class AppleSmtpChannel: NSObject, SmtpChannel {
     }
 
     func write(text: String) throws {
+        let deadline = ProcessInfo.processInfo.systemUptime + 15
         try Array(text.utf8).withUnsafeBufferPointer { bytes in
             var offset = 0
             while offset < bytes.count {
-                let sent = output.write(bytes.baseAddress!.advanced(by: offset), maxLength: bytes.count - offset)
+                try wait(for: output, until: deadline) { output.hasSpaceAvailable }
+                let sent = output.write(bytes.baseAddress!.advanced(by: offset), maxLength: min(4096, bytes.count - offset))
                 guard sent > 0 else { throw output.streamError ?? URLError(.networkConnectionLost) }
                 offset += sent
             }
@@ -50,7 +69,15 @@ final class AppleSmtpChannel: NSObject, SmtpChannel {
     }
 
     func close() {
+        input.remove(from: .current, forMode: .default)
+        output.remove(from: .current, forMode: .default)
         input.close()
         output.close()
+    }
+}
+
+final class AppleSmtpFactory: SmtpConnectionFactory {
+    func connect(settings: MailSettings) throws -> SmtpChannel {
+        try AppleSmtpChannel(host: settings.host, port: Int(settings.port))
     }
 }

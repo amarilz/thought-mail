@@ -25,19 +25,36 @@ class MailSettings(
     }
 }
 
+internal class SmtpUploadInterrupted : Exception()
+internal class SmtpTlsFailure : Exception()
+internal class SmtpAuthUnavailable : Exception()
+internal class SmtpRejection(val code: Int, val authenticating: Boolean) : Exception()
+
+interface SmtpConnectionFactory {
+    @Throws(Exception::class)
+    fun connect(settings: MailSettings): SmtpChannel
+}
+
 class SmtpSender {
     /** Blocking operation. The caller opens the connection on a worker thread. */
     @Throws(Exception::class)
     fun send(channel: SmtpChannel, settings: MailSettings, audio: ByteArray, id: String, timestamp: String) {
+        deliver(channel, settings, audio, id, timestamp, transmitted = {}, accepted = {})
+    }
+
+    internal fun deliver(channel: SmtpChannel, settings: MailSettings, audio: ByteArray, id: String,
+                         timestamp: String, transmitted: () -> Unit, accepted: () -> Unit) {
         try {
             settings.validate()
             require(id.matches(Regex("[a-zA-Z0-9-]{1,80}")))
             require(timestamp.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}")))
-            fun reply(code: Int): List<String> {
+            fun reply(code: Int, authenticating: Boolean = false): List<String> {
                 val lines = mutableListOf<String>()
                 repeat(100) {
                     val line = channel.line()
-                    check(line.take(3) == code.toString()) { "SMTP reply: " + line.take(3).filter(Char::isDigit) }
+                    val actual = line.take(3).toIntOrNull() ?: error("Invalid SMTP reply")
+                    if (actual in 400..599) throw SmtpRejection(actual, authenticating)
+                    check(actual == code) { "Unexpected SMTP reply" }
                     lines += line.drop(4).uppercase()
                     if (line.length == 3 || line.getOrNull(3) == ' ') return lines
                     check(line.getOrNull(3) == '-')
@@ -49,18 +66,22 @@ class SmtpSender {
                 return reply(code)
             }
 
-            if (!settings.startTls) channel.secure()
+            fun secure() {
+                try { channel.secure() } catch (_: Exception) { throw SmtpTlsFailure() }
+            }
+            if (!settings.startTls) secure()
             reply(220)
             var extensions = command("EHLO thoughtmail.local", 250)
             if (settings.startTls) {
-                check("STARTTLS" in extensions) { "STARTTLS unavailable" }
+                if ("STARTTLS" !in extensions) throw SmtpTlsFailure()
                 command("STARTTLS", 220)
-                channel.secure()
+                secure()
                 extensions = command("EHLO thoughtmail.local", 250)
             }
-            check(extensions.any { it.startsWith("AUTH ") && "PLAIN" in it.split(' ') })
+            if (extensions.none { it.startsWith("AUTH ") && "PLAIN" in it.split(' ') }) throw SmtpAuthUnavailable()
             val auth = "\u0000${settings.username}\u0000${settings.password}".encodeToByteArray()
-            command("AUTH PLAIN " + Base64.encode(auth), 235)
+            channel.write("AUTH PLAIN " + Base64.encode(auth) + "\r\n")
+            reply(235, authenticating = true)
             command("MAIL FROM:<${settings.address}>", 250)
             command("RCPT TO:<${settings.address}>", 250)
             command("DATA", 354)
@@ -82,12 +103,18 @@ class SmtpSender {
                 "Content-Type: audio/mp4", "Content-Disposition: attachment; filename=\"$filename\"",
                 "Content-Transfer-Encoding: base64", ""
             )
-            channel.write(headers.joinToString("\r\n", postfix = "\r\n"))
-            channel.write(Base64.encode(audio).chunked(76).joinToString("\r\n"))
-            channel.write("\r\n--$boundary--\r\n.\r\n")
+            try {
+                channel.write(headers.joinToString("\r\n", postfix = "\r\n"))
+                channel.write(Base64.encode(audio).chunked(76).joinToString("\r\n"))
+                channel.write("\r\n--$boundary--\r\n.\r\n")
+            } catch (_: Exception) {
+                throw SmtpUploadInterrupted()
+            }
+            transmitted()
             reply(250)
+            accepted()
         } finally {
-            channel.close()
+            try { channel.close() } catch (_: Exception) { /* The SMTP outcome is already known. */ }
         }
     }
 }

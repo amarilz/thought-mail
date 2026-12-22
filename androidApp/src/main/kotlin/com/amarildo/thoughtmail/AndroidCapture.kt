@@ -21,6 +21,12 @@ import java.nio.file.StandardCopyOption
 import java.util.UUID
 
 class ThoughtMailApplication : Application() {
+    val vault by lazy { AndroidSettingsVault(this) }
+    val queue by lazy {
+        DeliveryQueue(File(noBackupFilesDir, "pending").absolutePath, vault, object : SmtpConnectionFactory {
+            override fun connect(settings: MailSettings) = AndroidSmtpChannel(settings.host, settings.port)
+        })
+    }
     val audio by lazy { AndroidCapture(this) }
     val capture by lazy { CaptureController(audio) }
 }

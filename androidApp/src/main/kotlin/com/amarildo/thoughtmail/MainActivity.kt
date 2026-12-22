@@ -7,7 +7,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.remember
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as ThoughtMailApplication
@@ -26,12 +25,18 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         app.audio.requestPermission = requestMic
         setContent {
-            App(remember { AndroidSettingsVault(applicationContext) }, app.capture) { enabled, action ->
+            App(app.vault, app.capture, app.queue) { enabled, action ->
                 BackHandler(enabled, action)
             }
         }
     }
+    override fun onResume() {
+        super.onResume()
+        app.queue.setForeground(true)
+    }
+
     override fun onPause() {
+        app.queue.setForeground(false)
         app.capture.pause()
         super.onPause()
     }

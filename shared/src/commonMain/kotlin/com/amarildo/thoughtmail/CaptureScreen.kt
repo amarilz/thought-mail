@@ -2,6 +2,8 @@ package com.amarildo.thoughtmail
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -18,9 +20,12 @@ private fun timer(ms: Long): String {
 }
 
 @Composable
-fun App(vault: SettingsVault, controller: CaptureController,
+fun App(vault: SettingsVault, controller: CaptureController, queue: DeliveryQueue,
         backHandler: @Composable (Boolean, () -> Unit) -> Unit = { _, _ -> }) {
     val state by controller.state.collectAsState()
+    val delivery by queue.state.collectAsState()
+    var showQueue by remember { mutableStateOf(false) }
+    var deletion by remember { mutableStateOf<WaitingNote?>(null) }
     var settings by remember { mutableStateOf(false) }
     var discardDialog by remember { mutableStateOf(false) }
     var elapsed by remember { mutableLongStateOf(0) }
@@ -31,15 +36,37 @@ fun App(vault: SettingsVault, controller: CaptureController,
         }
         elapsed = 0
     }
-    backHandler(settings || state.phase == CapturePhase.REVIEW) {
-        if (settings) settings = false else discardDialog = true
+    backHandler(settings || showQueue || state.phase == CapturePhase.REVIEW) {
+        if (settings) settings = false else if (showQueue) showQueue = false else discardDialog = true
     }
     MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xff195748), background = Color(0xfffaf7ef))) {
         if (settings) {
-            EmailSettings(vault) { settings = false }
+            EmailSettings(vault, { settings = false }) { settings = false; queue.settingsSaved() }
             return@MaterialTheme
         }
-        val configured = remember(settings, state.pending) { runCatching { vault.read().isNotEmpty() }.getOrDefault(false) }
+        if (showQueue) {
+            Column(Modifier.fillMaxSize().safeContentPadding().padding(24.dp)) {
+                TextButton(onClick = { showQueue = false }) { Text("Back") }
+                Text("Pending notes", style = MaterialTheme.typography.headlineMedium)
+                if (delivery.notes.isEmpty()) Text("No notes waiting")
+                LazyColumn {
+                    items(delivery.notes, key = { it.name }) { note ->
+                        Text("${note.timestamp} UTC · ${timer(note.duration)}")
+                        Text(note.status)
+                        Row {
+                            if (note.status == "Failed") TextButton(onClick = queue::retry) { Text("Retry") }
+                            TextButton(enabled = note.name != delivery.sending, onClick = { deletion = note }) { Text("Delete") }
+                        }
+                    }
+                }
+            }
+            deletion?.let { note ->
+                AlertDialog(onDismissRequest = { deletion = null }, title = { Text("Delete this note?") },
+                    confirmButton = { TextButton(onClick = { deletion = null; queue.delete(note.name) }) { Text("Delete") } },
+                    dismissButton = { TextButton(onClick = { deletion = null }) { Text("Cancel") } })
+            }
+            return@MaterialTheme
+        }
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeContentPadding().padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -66,16 +93,25 @@ fun App(vault: SettingsVault, controller: CaptureController,
                     Spacer(Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         TextButton(onClick = controller::discard) { Text("Discard") }
-                        Button(onClick = controller::confirm) { Text("Confirm") }
+                        Button(onClick = { controller.confirm(); queue.refresh() }) { Text("Confirm") }
                     }
                 }
             }
             if (state.message.isNotEmpty()) Text(state.message, modifier = Modifier.padding(top = 16.dp))
             Spacer(Modifier.weight(1f))
-            if (state.pending > 0) {
-                Text(if (state.pending == 1) "1 note waiting" else "${state.pending} notes waiting")
-                if (!configured && state.phase == CapturePhase.READY)
+            if (delivery.notes.isNotEmpty()) {
+                val count = delivery.notes.size
+                TextButton(enabled = state.phase == CapturePhase.READY, onClick = { showQueue = true }) {
+                    Text(if (count == 1) "1 note waiting" else "$count notes waiting")
+                }
+                if (!delivery.configured && state.phase == CapturePhase.READY)
                     TextButton(onClick = { settings = true }) { Text("Set up email") }
+            }
+            if (delivery.sending != null) Text("Sending")
+            if (delivery.sent && delivery.notes.isEmpty()) Text("Sent")
+            if (delivery.problem.isNotEmpty()) {
+                Text(delivery.problem)
+                TextButton(onClick = queue::retry) { Text("Retry") }
             }
         }
         if (discardDialog) AlertDialog(onDismissRequest = { discardDialog = false },

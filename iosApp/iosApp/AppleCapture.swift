@@ -4,10 +4,10 @@ import UIKit
 
 final class AppleCapture: NSObject, CaptureAudio, AVAudioRecorderDelegate, AVAudioPlayerDelegate {
     private let files = FileManager.default
-    private let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    private static let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("VoiceNotes", isDirectory: true)
-    private var drafts: URL { root.appendingPathComponent("Drafts", isDirectory: true) }
-    private var pending: URL { root.appendingPathComponent("Pending", isDirectory: true) }
+    private var drafts: URL { Self.root.appendingPathComponent("Drafts", isDirectory: true) }
+    static var pendingDirectory: URL { root.appendingPathComponent("Pending", isDirectory: true) }
     private weak var events: AudioEvents?
     private var recorder: AVAudioRecorder?
     private var player: AVAudioPlayer?
@@ -37,7 +37,7 @@ final class AppleCapture: NSObject, CaptureAudio, AVAudioRecorderDelegate, AVAud
     private func begin() {
         do {
             try files.createDirectory(at: drafts, withIntermediateDirectories: true)
-            var directory = root
+            var directory = Self.root
             var values = URLResourceValues()
             values.isExcludedFromBackup = true
             try directory.setResourceValues(values)
@@ -133,9 +133,9 @@ final class AppleCapture: NSObject, CaptureAudio, AVAudioRecorderDelegate, AVAud
     func confirm() throws {
         player = nil
         guard let draft else { throw CocoaError(.fileNoSuchFile) }
-        try files.createDirectory(at: pending, withIntermediateDirectories: true)
+        try files.createDirectory(at: Self.pendingDirectory, withIntermediateDirectories: true)
         let name = draft.deletingPathExtension().lastPathComponent
-        try files.moveItem(at: draft, to: pending.appendingPathComponent("\(name)-\(duration).m4a"))
+        try files.moveItem(at: draft, to: Self.pendingDirectory.appendingPathComponent("\(name)-\(duration).m4a"))
         self.draft = nil
     }
 
@@ -146,7 +146,7 @@ final class AppleCapture: NSObject, CaptureAudio, AVAudioRecorderDelegate, AVAud
     }
 
     func pendingCount() -> Int32 {
-        let contents = try? files.contentsOfDirectory(at: pending, includingPropertiesForKeys: nil)
+        let contents = try? files.contentsOfDirectory(at: Self.pendingDirectory, includingPropertiesForKeys: nil)
         return Int32(contents?.filter { $0.pathExtension == "m4a" }.count ?? 0)
     }
 }

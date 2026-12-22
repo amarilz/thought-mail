@@ -11,17 +11,17 @@ import androidx.compose.ui.unit.dp
 import kotlin.io.encoding.Base64
 
 // Encoding preserves field boundaries. The platform vault protects the entire value.
-private fun MailSettings.pack() = listOf(gmail.toString(), address, host, port.toString(),
+fun MailSettings.pack() = listOf(gmail.toString(), address, host, port.toString(),
     startTls.toString(), username, password).joinToString(".") { Base64.encode(it.encodeToByteArray()) }
 
-private fun unpack(value: String): MailSettings {
+internal fun unpack(value: String): MailSettings {
     val fields = value.split('.').map { Base64.decode(it).decodeToString() }
     return MailSettings(fields[0].toBooleanStrict(), fields[1], fields[2], fields[3].toInt(),
         fields[4].toBooleanStrict(), fields[5], fields[6]).also { it.validate() }
 }
 
 @Composable
-fun EmailSettings(vault: SettingsVault, onDone: () -> Unit) {
+fun EmailSettings(vault: SettingsVault, onDone: () -> Unit, onSaved: () -> Unit) {
     val loaded = remember(vault) { runCatching { vault.read().takeIf(String::isNotEmpty)?.let(::unpack) } }
     val saved = loaded.getOrNull()
     var gmail by remember { mutableStateOf(saved?.gmail ?: true) }
@@ -65,7 +65,7 @@ fun EmailSettings(vault: SettingsVault, onDone: () -> Unit) {
                 status = try {
                     settings.validate()
                     vault.save(settings.pack())
-                    onDone()
+                    onSaved()
                     "Settings saved"
                 } catch (_: IllegalArgumentException) {
                     "Check your email settings"

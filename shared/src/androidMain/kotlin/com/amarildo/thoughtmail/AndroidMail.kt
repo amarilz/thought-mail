@@ -15,6 +15,9 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
+import java.util.concurrent.TimeUnit
+import okio.buffer
+import okio.sink
 
 class AndroidSmtpChannel(
     private val host: String, private val port: Int,
@@ -32,14 +35,21 @@ class AndroidSmtpChannel(
         }
     }
 
+    private fun timedOutput() = socket.sink().apply { timeout().timeout(15, TimeUnit.SECONDS) }.buffer()
+    private var output = timedOutput()
+
     override fun secure() {
         val tls = factory.createSocket(socket, host, port, true) as SSLSocket
         socket = tls
         tls.sslParameters = tls.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
         tls.startHandshake()
+        output = timedOutput()
     }
 
-    override fun write(text: String) = socket.getOutputStream().write(text.encodeToByteArray())
+    override fun write(text: String) {
+        output.writeUtf8(text)
+        output.flush()
+    }
     override fun line(): String = buildString {
         val input = socket.getInputStream()
         while (length < 2048) {
