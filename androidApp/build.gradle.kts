@@ -11,6 +11,7 @@ kotlin {
     }
 }
 dependencies {
+    androidTestImplementation(libs.androidx.testRunner)
     implementation(project(":shared"))
 
     implementation(libs.androidx.activity.compose)
@@ -28,6 +29,7 @@ android {
     }
 
     defaultConfig {
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         applicationId = "com.amarildo.thoughtmail"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
