@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.graphics.Rect
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
@@ -42,12 +43,27 @@ class CaptureTest {
         throw AssertionError("Missing control: $label")
     }
 
-    private fun tap(label: String) {
-        var node: AccessibilityNodeInfo? = waitFor(label)
-        while (node != null) {
-            if (node.isClickable && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
-            node = node.parent
+    private fun waitUntilGone(label: String) {
+        val deadline = SystemClock.elapsedRealtime() + 10_000
+        while (SystemClock.elapsedRealtime() < deadline) {
+            val root = ui.rootInActiveWindow
+            if (root != null && find(root, label) == null) return
+            SystemClock.sleep(100)
         }
+        throw AssertionError("Still visible: $label")
+    }
+
+    private fun tap(label: String) {
+        // A closing dialog can briefly expose a stale node with the same label, so look it up again after a failed click.
+        val deadline = SystemClock.elapsedRealtime() + 10_000
+        do {
+            var node: AccessibilityNodeInfo? = waitFor(label)
+            while (node != null) {
+                if (node.isClickable && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
+                node = node.parent
+            }
+            SystemClock.sleep(100)
+        } while (SystemClock.elapsedRealtime() < deadline)
         throw AssertionError("Cannot tap $label")
     }
 
@@ -61,9 +77,49 @@ class CaptureTest {
         waitFor("Pause")
         instrumentation.runOnMainSync { activity.onBackPressedDispatcher.onBackPressed() }
         tap("Keep draft")
+        waitUntilGone("Discard this recording?")
+        tap("Discard")
+        waitFor("Discard this recording?")
         tap("Discard")
         waitFor("Record")
         assertEquals(before, queue)
+    }
+
+    private fun checkReviewSeek() {
+        val app = context.applicationContext as ThoughtMailApplication
+        fun verifyPlaybackNear(expected: LongRange) {
+            var nativePosition = 0L
+            val deadline = SystemClock.elapsedRealtime() + 5000
+            do {
+                instrumentation.runOnMainSync { nativePosition = app.audio.playbackPositionMs() }
+                val displayed = app.capture.state.value.positionMs
+                if (nativePosition in expected && displayed in expected &&
+                    find(ui.rootInActiveWindow, "0:%02d".format(java.util.Locale.ROOT, displayed / 1000)) != null) return
+                SystemClock.sleep(100)
+            } while (SystemClock.elapsedRealtime() < deadline)
+            fail("Expected player and elapsed label in $expected ms, player was $nativePosition ms")
+        }
+
+        tap("Play")
+        verifyPlaybackNear(1000L..8000L)
+        tap("Pause")
+        waitFor("Play")
+        val track = Rect().also { waitFor("Playback position").getBoundsInScreen(it) }
+        ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(
+            "input tap ${track.centerX()} ${track.centerY()}"
+        )).use { it.read() }
+        val state = app.capture.state
+        val deadline = SystemClock.elapsedRealtime() + 3000
+        while (state.value.positionMs !in 27_000L..32_000L && SystemClock.elapsedRealtime() < deadline)
+            SystemClock.sleep(100)
+        val selected = state.value.positionMs
+        assertTrue("Expected a seek to the middle, got $selected ms", selected in 27_000L..32_000L)
+        SystemClock.sleep(500)
+        assertFalse(state.value.playing)
+        assertEquals(selected, state.value.positionMs)
+        tap("Play")
+        verifyPlaybackNear(selected + 1000..selected + 5000)
+        tap("Pause")
     }
 
     @Test fun confirmAfterBackgroundDurationLimit() {
@@ -78,6 +134,7 @@ class CaptureTest {
         assertFalse(launch, launch.contains("Error:"))
         val controller = (context.applicationContext as ThoughtMailApplication).capture
         assertEquals(controller.state.value.toString(), CapturePhase.REVIEW, controller.state.value.phase)
+        checkReviewSeek()
         tap("Confirm")
         waitFor("Record")
         val note = (queue - before).single()
@@ -90,12 +147,9 @@ class CaptureTest {
         } finally {
             media.release()
         }
-        val count = queue.size
-        tap(if (count == 1) "1 note waiting" else "$count notes waiting")
         waitFor("Pending notes")
         tap("Delete")
         tap("Cancel")
-        tap("Back")
         waitFor("Record")
         assertTrue(note.exists())
     }
