@@ -37,6 +37,12 @@ interface SmtpConnectionFactory {
 
 private val enhancedStatus = Regex("""^([45]\.[0-9]{1,3}\.[0-9]{1,3})(?:\s|$)""")
 
+/** Formats decimal kilobytes (1 KB = 1000 bytes), rounded to one decimal place. */
+internal fun audioSize(bytes: Long): String {
+    val tenths = (bytes + 50) / 100
+    return "${tenths / 10}.${tenths % 10} KB"
+}
+
 class SmtpSender {
     /** Blocking operation. The caller opens the connection on a worker thread. */
     @Throws(Exception::class)
@@ -103,7 +109,7 @@ class SmtpSender {
                 "Message-ID: <$id@thoughtmail.local>", "MIME-Version: 1.0",
                 "Content-Type: multipart/mixed; boundary=\"$boundary\"", "",
                 "--$boundary", "Content-Type: text/plain; charset=UTF-8", "",
-                "Voice recording captured with ThoughtMail.", "--$boundary",
+                "Voice recording captured with ThoughtMail.", "Audio size: ${audioSize(audio.size.toLong())}", "--$boundary",
                 "Content-Type: audio/mp4", "Content-Disposition: attachment; filename=\"$filename\"",
                 "Content-Transfer-Encoding: base64", ""
             )
