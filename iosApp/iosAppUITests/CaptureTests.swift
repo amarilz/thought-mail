@@ -35,6 +35,14 @@ final class CaptureTests: XCTestCase {
         app.terminate()
         app.launch()
         XCTAssertTrue(app.buttons["Set up email"].waitForExistence(timeout: 10))
+        let count = app.buttons.matching(NSPredicate(format: "label MATCHES %@", "[0-9]+ notes? waiting")).firstMatch
+        count.tap()
+        let delete = app.buttons["Delete"].firstMatch
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        delete.tap()
+        tap("Cancel")
+        tap("Back")
+        XCTAssertTrue(app.buttons["Record"].exists)
     }
 
     func testRecordingStopsAtOneMinuteWhileBackgrounded() {

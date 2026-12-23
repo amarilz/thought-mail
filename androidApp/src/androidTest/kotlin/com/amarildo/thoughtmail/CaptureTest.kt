@@ -73,7 +73,7 @@ class CaptureTest {
         instrumentation.runOnMainSync { activity.moveTaskToBack(true) }
         SystemClock.sleep(62_000)
         // Launch as the user would from the launcher. Android restricts activity starts by background apps.
-        val command = "am start -W -f 0x30000000 -n ${context.packageName}/.MainActivity"
+        val command = "am start -W -f 0x30000000 -n ${context.packageName}/${MainActivity::class.java.name}"
         val launch = ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(command)).bufferedReader().use { it.readText() }
         assertFalse(launch, launch.contains("Error:"))
         val controller = (context.applicationContext as ThoughtMailApplication).capture
@@ -90,5 +90,13 @@ class CaptureTest {
         } finally {
             media.release()
         }
+        val count = queue.size
+        tap(if (count == 1) "1 note waiting" else "$count notes waiting")
+        waitFor("Pending notes")
+        tap("Delete")
+        tap("Cancel")
+        tap("Back")
+        waitFor("Record")
+        assertTrue(note.exists())
     }
 }

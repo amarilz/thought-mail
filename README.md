@@ -2,13 +2,15 @@
 
 ThoughtMail is a Kotlin Multiplatform app for sending short voice notes to your own inbox. The capture screen opens directly to Record. At the first tap, allow microphone access to start recording. Stop opens the review screen. Play is optional. Confirm moves the complete AAC/M4A file into the private pending directory, and Discard removes the draft. Confirmed notes survive relaunch; interrupted drafts may be lost.
 
-Recording continues when the app moves to the background, up to 60 seconds. Playback pauses when the app loses focus. Android uses a microphone foreground service during capture, and iOS uses the audio background mode. The pending queue currently stores confirmed audio locally. Automated delivery from this queue is a separate milestone; the SMTP integration test exercises the sender independently.
+Recording continues when the app moves to the background, up to 60 seconds. Playback pauses when the app loses focus. Android uses a microphone foreground service during capture, and iOS uses the audio background mode. Confirmed notes are sent one at a time, oldest first, using the settings current at the start of each attempt. The email subject contains the recording time in UTC, to the second. An in-flight attempt can finish in the background. New attempts start only in the foreground.
+
+The home screen shows the queue count and the reason delivery stopped. Tap the count to inspect waiting notes or delete one with confirmation. Retry resumes the blocked note. A network failure, interrupted upload or explicit refusal pauses the whole queue across launches. Saving corrected credentials also unlocks an authentication failure. If the complete message was transmitted but the final reply was lost, ThoughtMail automatically retries that note once with the same Message-ID. A second missing reply requires manual Retry. Duplicates are possible. The app persists SMTP acceptance before deleting the audio, so a failed cleanup does not trigger a resend.
 
 ## Email settings
 
-Open Email settings and enter your settings once. Gmail uses your email address and app password. Other provider supports a separate SMTP username, implicit TLS (default port 465) and required STARTTLS (default port 587). The proof of concept supports the PLAIN authentication mechanism inside the verified TLS session. The same email address is used for both sender and recipient.
+Open Email settings and enter your settings once. Gmail uses your email address and app password. Other provider supports a separate SMTP username, implicit TLS (default port 465) and required STARTTLS (default port 587). The sender supports the PLAIN authentication mechanism inside the verified TLS session. The same email address is used for both sender and recipient.
 
-Save stores the configuration on the device. Android encrypts it with an Android Keystore key and writes it to the app's no-backup directory. iOS stores it as a device-only Keychain item accessible while unlocked. Saving settings does not send an email.
+Save stores the configuration on the device. Android encrypts it with an Android Keystore key and writes it to the app's no-backup directory. iOS stores it as a device-only Keychain item accessible while unlocked. Saving the first configuration starts delivery of waiting notes when the app is active.
 
 ## Build
 
@@ -26,12 +28,13 @@ python3 tests/smtp/run.py
 
 The runner creates a synthetic AAC/M4A recording, a short-lived localhost certificate and a random test password in a temporary directory. Two loopback listeners exercise implicit TLS and STARTTLS independently on random ports. Android uses a test-scoped trust store and ADB reverse forwarding. iOS uses a disposable simulator with the test certificate installed. The runner removes its forwarding rules, simulator and temporary files on normal completion.
 
-On each platform, one process saves the synthetic credential and a fresh process reads it from the platform vault before sending. Both clients call the shared Kotlin SMTP sender. The receiver checks the envelope, authentication, subject, attachment name and MIME type, and compares the decoded attachment with the original bytes before issuing its final acceptance. The runner expects four distinct accepted messages. It does not use a personal mailbox or send traffic to a mail provider.
+On each platform, one process saves the synthetic credential and a fresh process reads it from the platform vault before sending. Both clients call the shared Kotlin SMTP sender. The receiver checks the envelope, authentication, subject, attachment name and MIME type, and compares the decoded attachment with the original bytes before issuing its final acceptance. The runner checks FIFO order under both TLS modes. It drops two successive final replies and separately rejects a message after upload, verifies the stopped state, then checks manual retry and local cleanup. It does not use a personal mailbox or send traffic to a mail provider.
 
-## Capture tests
+## IntelliJ integration runners
 
-Use disposable simulators with their microphone input configured for testing. The integration tests exercise the real platform recorders and create local notes.
+Open the repository root in IntelliJ IDEA (or Android Studio), sync Gradle, then select a shared configuration in **Run → Edit Configurations** or the run dropdown.
 
-- Android UI tests: `./gradlew :androidApp:connectedDebugAndroidTest` with an emulator running.
-- iOS UI tests: `iosApp/run-capture-tests.sh <booted-simulator-udid>`.
-- Shared capture state tests: `./gradlew :shared:testAndroidHostTest`.
+- **androidIntegrationTest** runs the shared JVM tests, Android capture UI tests and queue-to-SMTP tests. Start one Android emulator first. Its shell entry point is `androidApp/run-integration-tests.sh`.
+- **iosIntegrationTest** runs the shared iOS tests, capture XCTest suite and queue-to-SMTP tests. Its Gradle entry point is `./gradlew :iosIntegrationTest`. The capture suite uses the booted simulator or creates a disposable iPhone 17 when none is booted. With multiple simulators, pass `-PiosSimulator=<UDID>` to Gradle.
+
+The capture runners install a separate `com.amarildo.thoughtmail.integration` app. SMTP fixtures run under their own test identities. Both configurations print test results in the Run tool window and return a failing exit code if any suite fails. Python 3, FFmpeg and OpenSSL with `req -addext` must be available to the IDE process. The Android configuration uses the Shell Script plugin and finds adb on PATH or in the configured Android SDK.

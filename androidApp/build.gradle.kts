@@ -41,7 +41,15 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
+    if (providers.gradleProperty("thoughtmail.integration").orNull == "true") {
+        testBuildType = "integration"
+    }
     buildTypes {
+        create("integration") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".integration"
+            matchingFallbacks += "debug"
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
