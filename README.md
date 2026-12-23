@@ -38,3 +38,7 @@ Open the repository root in IntelliJ IDEA (or Android Studio), sync Gradle, then
 - **iosIntegrationTest** runs the shared iOS tests, capture XCTest suite and queue-to-SMTP tests. Its Gradle entry point is `./gradlew :iosIntegrationTest`. The capture suite uses the booted simulator or creates a disposable iPhone 17 when none is booted. With multiple simulators, pass `-PiosSimulator=<UDID>` to Gradle.
 
 The capture runners install a separate `com.amarildo.thoughtmail.integration` app. SMTP fixtures run under their own test identities. Both configurations print test results in the Run tool window and return a failing exit code if any suite fails. Python 3, FFmpeg and OpenSSL with `req -addext` must be available to the IDE process. The Android configuration uses the Shell Script plugin and finds adb on PATH or in the configured Android SDK.
+
+## GitHub releases
+
+Pushing to `main` publishes a source release titled `ThoughtMail X.Y.Z`. You can also run the Release workflow manually on `main`. Set `MARKETING_VERSION` in `iosApp/Configuration/Config.xcconfig` before merging a new release and keep Android's `versionName` in sync. Version `1.0` maps to the Git tag `v1.0.0`. An existing published release is skipped. Release notes group Conventional Commits since the previous release.
