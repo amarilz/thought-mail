@@ -24,7 +24,6 @@ interface CaptureAudio {
     @Throws(Exception::class)
     fun confirm()
     fun discard()
-    fun pendingCount(): Int
 }
 
 enum class CapturePhase { READY, STARTING, RECORDING, REVIEW }
@@ -34,13 +33,12 @@ data class CaptureState(
     val durationMs: Long = 0,
     val positionMs: Long = 0,
     val playing: Boolean = false,
-    val pending: Int = 0,
     val message: String = ""
 )
 
 /** Events and UI actions are serialized on the platform main thread. */
 class CaptureController(private val audio: CaptureAudio) : AudioEvents {
-    private val current = MutableStateFlow(CaptureState(pending = audio.pendingCount()))
+    private val current = MutableStateFlow(CaptureState())
     val state = current.asStateFlow()
     private var startTime = TimeSource.Monotonic.markNow()
 
@@ -131,6 +129,6 @@ class CaptureController(private val audio: CaptureAudio) : AudioEvents {
     }
 
     private fun ready(message: String) {
-        current.value = CaptureState(pending = audio.pendingCount(), message = message)
+        current.value = CaptureState(message = message)
     }
 }

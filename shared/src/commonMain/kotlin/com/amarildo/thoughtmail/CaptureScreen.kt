@@ -42,7 +42,6 @@ fun App(vault: SettingsVault, controller: CaptureController, queue: DeliveryQueu
         backHandler: @Composable (Boolean, () -> Unit) -> Unit = { _, _ -> }) {
     val state by controller.state.collectAsState()
     val delivery by queue.state.collectAsState()
-    var showQueue by remember { mutableStateOf(false) }
     var deletion by remember { mutableStateOf<WaitingNote?>(null) }
     var settings by remember { mutableStateOf(false) }
     var discardDialog by remember { mutableStateOf(false) }
@@ -54,36 +53,12 @@ fun App(vault: SettingsVault, controller: CaptureController, queue: DeliveryQueu
         }
         elapsed = 0
     }
-    backHandler(settings || showQueue || state.phase == CapturePhase.REVIEW) {
-        if (settings) settings = false else if (showQueue) showQueue = false else discardDialog = true
+    backHandler(settings || state.phase == CapturePhase.REVIEW) {
+        if (settings) settings = false else discardDialog = true
     }
     ThoughtMailTheme {
         if (settings) {
             EmailSettings(vault, { settings = false }) { settings = false; queue.settingsSaved() }
-            return@ThoughtMailTheme
-        }
-        if (showQueue) {
-            Column(Modifier.fillMaxSize().safeContentPadding().padding(24.dp)) {
-                TextButton(onClick = { showQueue = false }) { Text("Back") }
-                Text("Pending notes", style = MaterialTheme.typography.headlineMedium)
-                if (delivery.notes.isEmpty()) Text("No notes waiting")
-                LazyColumn {
-                    items(delivery.notes, key = { it.name }) { note ->
-                        Text("${note.timestamp} UTC · ${timer(note.duration)}")
-                        Text(note.status)
-                        if (note.diagnostic.isNotEmpty()) Text("SMTP ${note.diagnostic}")
-                        Row {
-                            if (note.status == "Failed") TextButton(onClick = queue::retry) { Text("Retry") }
-                            TextButton(enabled = note.name != delivery.sending, onClick = { deletion = note }) { Text("Delete") }
-                        }
-                    }
-                }
-            }
-            deletion?.let { note ->
-                AlertDialog(onDismissRequest = { deletion = null }, title = { Text("Delete this note?") },
-                    confirmButton = { TextButton(onClick = { deletion = null; queue.delete(note.name) }) { Text("Delete") } },
-                    dismissButton = { TextButton(onClick = { deletion = null }) { Text("Cancel") } })
-            }
             return@ThoughtMailTheme
         }
         Column(Modifier.fillMaxSize().safeContentPadding().padding(24.dp),
@@ -91,9 +66,14 @@ fun App(vault: SettingsVault, controller: CaptureController, queue: DeliveryQueu
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("ThoughtMail", style = MaterialTheme.typography.titleLarge)
-                if (state.phase == CapturePhase.READY) TextButton(onClick = { settings = true }) { Text("Email settings") }
+                if (state.phase == CapturePhase.READY) TextButton(onClick = { settings = true }) {
+                    Text(if (delivery.configured) "Email settings" else "Set up email")
+                }
             }
-            Spacer(Modifier.weight(1f))
+            // The queue takes the space below the button; without it the capture controls stay centered.
+            val showNotes = delivery.notes.isNotEmpty() &&
+                (state.phase == CapturePhase.READY || state.phase == CapturePhase.STARTING)
+            if (showNotes) Spacer(Modifier.height(24.dp)) else Spacer(Modifier.weight(1f))
             when (state.phase) {
                 CapturePhase.READY, CapturePhase.STARTING -> Button(onClick = controller::record,
                     enabled = state.phase == CapturePhase.READY, modifier = Modifier.size(148.dp), shape = CircleShape) {
@@ -127,32 +107,56 @@ fun App(vault: SettingsVault, controller: CaptureController, queue: DeliveryQueu
                     OutlinedButton(onClick = controller::togglePlayback) { Text(if (state.playing) "Pause" else "Play") }
                     Spacer(Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TextButton(onClick = controller::discard) { Text("Discard") }
+                        TextButton(onClick = { discardDialog = true }) { Text("Discard") }
                         Button(onClick = { controller.confirm(); queue.refresh() }) { Text("Confirm") }
                     }
                 }
             }
             if (state.message.isNotEmpty()) Text(state.message, modifier = Modifier.padding(top = 16.dp))
-            Spacer(Modifier.weight(1f))
-            if (delivery.notes.isNotEmpty()) {
-                val count = delivery.notes.size
-                TextButton(enabled = state.phase == CapturePhase.READY, onClick = { showQueue = true }) {
-                    Text(if (count == 1) "1 note waiting" else "$count notes waiting")
+            if (showNotes) {
+                Spacer(Modifier.height(24.dp))
+                LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+                    item {
+                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                            DeliveryProblem(delivery, queue::retry)
+                        }
+                        Text("Pending notes", style = MaterialTheme.typography.titleMedium)
+                    }
+                    items(delivery.notes, key = { it.name }) { note ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(localTime(note.created))
+                                Text(listOfNotNull(timer(note.duration), note.size?.let(::audioSize),
+                                    note.status.takeIf { it != "Pending" }).joinToString(" · "),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            TextButton(enabled = note.name != delivery.sending, onClick = { deletion = note }) { Text("Delete") }
+                        }
+                    }
                 }
-                if (!delivery.configured && state.phase == CapturePhase.READY)
-                    TextButton(onClick = { settings = true }) { Text("Set up email") }
+            } else {
+                Spacer(Modifier.weight(1f))
+                if (delivery.sending != null) Text("Sending")
+                if (delivery.sent && delivery.notes.isEmpty()) Text("Sent")
+                DeliveryProblem(delivery, queue::retry)
             }
-            if (delivery.sending != null) Text("Sending")
-            if (delivery.sent && delivery.notes.isEmpty()) Text("Sent")
-            if (delivery.problem.isNotEmpty()) {
-                Text(delivery.problem)
-                delivery.notes.firstOrNull()?.diagnostic?.takeIf { it.isNotEmpty() }?.let { Text("SMTP $it") }
-                TextButton(onClick = queue::retry) { Text("Retry") }
-            }
+        }
+        deletion?.let { note ->
+            AlertDialog(onDismissRequest = { deletion = null }, title = { Text("Delete this note?") },
+                confirmButton = { TextButton(onClick = { deletion = null; queue.delete(note.name) }) { Text("Delete") } },
+                dismissButton = { TextButton(onClick = { deletion = null }) { Text("Cancel") } })
         }
         if (discardDialog) AlertDialog(onDismissRequest = { discardDialog = false },
             title = { Text("Discard this recording?") },
             confirmButton = { TextButton(onClick = { discardDialog = false; controller.discard() }) { Text("Discard") } },
             dismissButton = { TextButton(onClick = { discardDialog = false }) { Text("Keep draft") } })
     }
+}
+
+@Composable
+private fun DeliveryProblem(delivery: QueueState, onRetry: () -> Unit) {
+    if (delivery.problem.isEmpty()) return
+    Text(delivery.problem)
+    delivery.notes.firstOrNull()?.diagnostic?.takeIf { it.isNotEmpty() }?.let { Text("SMTP $it") }
+    TextButton(onClick = onRetry) { Text("Retry") }
 }

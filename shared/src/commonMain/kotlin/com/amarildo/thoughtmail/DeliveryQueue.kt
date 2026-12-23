@@ -18,7 +18,7 @@ internal enum class Stage(val problem: String = "") {
     UNAVAILABLE("Mail server temporarily unavailable"), UNSUPPORTED("SMTP authentication method unavailable")
 }
 
-internal data class Entry(val name: String, val stage: Stage, val diagnostic: String = "") {
+internal data class Entry(val name: String, val stage: Stage, val diagnostic: String = "", val size: Long? = null) {
     val created = name.substringBefore('-').toLong()
     val timestamp: String get() = Instant.fromEpochMilliseconds(created).toString().take(19).replace('T', ' ')
     val id get() = name.substringBeforeLast('-').substringAfter('-')
@@ -41,7 +41,8 @@ internal class Outbox(directory: String) {
             val base = name.take(end + 4)
             val suffix = name.removePrefix(base).removePrefix(".")
             val stage = if (suffix.isEmpty()) Stage.PENDING else Stage.valueOf(suffix.substringBefore('~'))
-            Entry(base, stage, suffix.substringAfter('~', ""))
+            // The worker can rename the active file after it is listed, so its metadata may be missing.
+            Entry(base, stage, suffix.substringAfter('~', ""), fs.metadataOrNull(file)?.size)
         }.sortedWith(compareBy({ it.stage == Stage.PENDING }, { it.created }, { it.name }))
     }
     fun move(entry: Entry, stage: Stage, diagnostic: String = ""): Entry {
@@ -57,7 +58,8 @@ internal class Outbox(directory: String) {
     fun remove(entry: Entry) = fs.delete(path(entry), mustExist = true)
 }
 
-data class WaitingNote(val name: String, val timestamp: String, val duration: Long, val status: String, val diagnostic: String = "")
+data class WaitingNote(val name: String, val created: Long, val duration: Long, val status: String,
+                       val diagnostic: String = "", val size: Long? = null)
 data class QueueState(val notes: List<WaitingNote> = emptyList(), val problem: String = "",
                       val configured: Boolean = false, val sending: String? = null, val sent: Boolean = false)
 
@@ -132,7 +134,7 @@ class DeliveryQueue internal constructor(directory: String, private val vault: S
                     it.stage.problem.isNotEmpty() -> "Failed"
                     else -> "Pending"
                 }
-                WaitingNote(it.name, it.timestamp, it.duration, status, it.diagnostic)
+                WaitingNote(it.name, it.created, it.duration, status, it.diagnostic, it.size)
             }
             current.value = QueueState(notes, if (storageError) "Couldn’t update queue" else head?.stage?.problem.orEmpty(),
                 configured, active, current.value.sent && notes.isEmpty())

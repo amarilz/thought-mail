@@ -21,7 +21,6 @@ class CaptureControllerTest {
             waiting++
         }
         override fun discard() { check(!playing) }
-        override fun pendingCount() = waiting
     }
 
     private val audio = FakeAudio()
@@ -37,7 +36,7 @@ class CaptureControllerTest {
         capture.record()
         audio.events.denied()
         assertEquals(CapturePhase.READY, state.phase)
-        assertEquals(0, state.pending)
+        assertEquals(0, audio.waiting)
     }
 
     @Test fun autoStopCreatesOneUnconfirmedDraft() {
@@ -51,7 +50,7 @@ class CaptureControllerTest {
         capture.togglePlayback()
         capture.discard()
         assertEquals(CapturePhase.READY, state.phase)
-        assertEquals(0, state.pending)
+        assertEquals(0, audio.waiting)
     }
 
     @Test fun reviewTracksNativePositionAndSupportsSeekingPausedOrPlaying() {
@@ -89,7 +88,7 @@ class CaptureControllerTest {
         audio.saveFails = false
         capture.confirm()
         capture.confirm()
-        assertEquals(1, state.pending)
+        assertEquals(1, audio.waiting)
         record()
         assertEquals(CapturePhase.RECORDING, state.phase)
     }

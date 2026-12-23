@@ -150,9 +150,4 @@ final class AppleCapture: NSObject, CaptureAudio, AVAudioRecorderDelegate, AVAud
         if let draft { try? files.removeItem(at: draft) }
         draft = nil
     }
-
-    func pendingCount() -> Int32 {
-        let contents = try? files.contentsOfDirectory(at: Self.pendingDirectory, includingPropertiesForKeys: nil)
-        return Int32(contents?.filter { $0.pathExtension == "m4a" }.count ?? 0)
-    }
 }

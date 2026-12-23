@@ -163,7 +163,6 @@ class AndroidCapture(private val context: Context) : CaptureAudio {
         file?.delete()
         file = null
     }
-    override fun pendingCount() = pending.listFiles()?.count { it.extension == "m4a" } ?: 0
 }
 
 class RecordingService : Service() {

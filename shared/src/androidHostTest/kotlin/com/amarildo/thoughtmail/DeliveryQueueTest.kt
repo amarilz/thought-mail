@@ -12,6 +12,7 @@ class DeliveryQueueTest {
     private val first = "1767262272000-first-5000.m4a"
     private val next = "1767262273000-next-3000.m4a"
     private val attempts = mutableListOf<String>()
+    private val messages = mutableListOf<String>()
     private var reply = "250 Accepted"
     private var offline = false
     private var rejectAuth = false
@@ -37,6 +38,7 @@ class DeliveryQueueTest {
                 override fun line(): String = replies.removeFirst().also { if (it == "EOF") throw EOFException() }
                 override fun write(text: String) {
                     if (text.startsWith("Date:")) {
+                        messages += text
                         duringData?.invoke()
                         if (partial) throw EOFException()
                     }
@@ -46,6 +48,21 @@ class DeliveryQueueTest {
     }, Dispatchers.Unconfined, Dispatchers.Unconfined)
 
     private fun seed(name: String) = File(folder.root, name).apply { writeText("test audio") }
+
+    @Test fun messageBodyShowsRoundedAudioSize() {
+        seed(first).writeBytes(ByteArray(482_350))
+        seed(next).writeBytes(ByteArray(49))
+        queue().setForeground(true)
+        assertEquals(listOf("482.4 KB", "0.0 KB"), messages.map { it.substringAfter("Audio size: ").substringBefore("\r\n") })
+    }
+
+    @Test fun waitingNotesExposeAudioSizeAcrossStages() {
+        seed("$first.CONNECTION").writeBytes(ByteArray(482_350))
+        seed(next).writeBytes(ByteArray(1_200))
+        val queue = queue()
+        queue.setForeground(true)
+        assertEquals(listOf<Long?>(482_350, 1_200), queue.state.value.notes.map { it.size })
+    }
 
     @Test fun connectionFailureAndPartialUploadWaitForManualRetryAcrossLaunches() {
         seed(next); seed(first)
