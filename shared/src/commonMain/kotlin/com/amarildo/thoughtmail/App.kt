@@ -58,6 +58,7 @@ fun EmailSettings(vault: SettingsVault, onDone: () -> Unit, onSaved: () -> Unit)
             }
             OutlinedTextField(password, { password = it }, label = { Text(if (gmail) "App password" else "Password") },
                 visualTransformation = PasswordVisualTransformation(), singleLine = true)
+            if (gmail) Text("Use the 16-character app password from your Google Account. This requires 2-Step Verification.")
             Button(onClick = {
                 val settings = MailSettings(gmail, email.trim(), if (gmail) "smtp.gmail.com" else host.trim(),
                     if (gmail) 465 else port.toIntOrNull() ?: 0, !gmail && startTls,

@@ -53,6 +53,7 @@ fun App(vault: SettingsVault, controller: CaptureController, queue: DeliveryQueu
                     items(delivery.notes, key = { it.name }) { note ->
                         Text("${note.timestamp} UTC · ${timer(note.duration)}")
                         Text(note.status)
+                        if (note.diagnostic.isNotEmpty()) Text("SMTP ${note.diagnostic}")
                         Row {
                             if (note.status == "Failed") TextButton(onClick = queue::retry) { Text("Retry") }
                             TextButton(enabled = note.name != delivery.sending, onClick = { deletion = note }) { Text("Delete") }
@@ -111,6 +112,7 @@ fun App(vault: SettingsVault, controller: CaptureController, queue: DeliveryQueu
             if (delivery.sent && delivery.notes.isEmpty()) Text("Sent")
             if (delivery.problem.isNotEmpty()) {
                 Text(delivery.problem)
+                delivery.notes.firstOrNull()?.diagnostic?.takeIf { it.isNotEmpty() }?.let { Text("SMTP $it") }
                 TextButton(onClick = queue::retry) { Text("Retry") }
             }
         }

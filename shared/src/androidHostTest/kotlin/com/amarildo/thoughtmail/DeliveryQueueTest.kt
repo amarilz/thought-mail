@@ -31,7 +31,7 @@ class DeliveryQueueTest {
             if (offline) throw EOFException()
             return object : SmtpChannel {
                 val replies = ArrayDeque(listOf("220 Hello", "250 AUTH PLAIN",
-                    if (rejectAuth) "535 Wrong password" else "235 OK", "250 OK", "250 OK", "354 DATA", reply))
+                    if (rejectAuth) "535-5.7.8 Username and Password not accepted: fixture" else "235 OK", "250 OK", "250 OK", "354 DATA", reply))
                 override fun secure() {}
                 override fun close() {}
                 override fun line(): String = replies.removeFirst().also { if (it == "EOF") throw EOFException() }
@@ -74,6 +74,9 @@ class DeliveryQueueTest {
         val queue = queue()
         queue.setForeground(true)
         assertEquals("Authentication failed", queue.state.value.problem)
+        assertEquals("535 5.7.8", queue.state.value.notes.first().diagnostic)
+        assertEquals("535 5.7.8", queue().also { it.setForeground(true) }.state.value.notes.first().diagnostic)
+        assertTrue(folder.root.list()!!.none { it.contains("fixture") })
         queue.setForeground(false)
         queue.setForeground(true)
         assertEquals(1, attempts.size)

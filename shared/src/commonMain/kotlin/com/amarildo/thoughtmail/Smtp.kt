@@ -28,12 +28,14 @@ class MailSettings(
 internal class SmtpUploadInterrupted : Exception()
 internal class SmtpTlsFailure : Exception()
 internal class SmtpAuthUnavailable : Exception()
-internal class SmtpRejection(val code: Int, val authenticating: Boolean) : Exception()
+internal class SmtpRejection(val code: Int, val authenticating: Boolean, val status: String?) : Exception()
 
 interface SmtpConnectionFactory {
     @Throws(Exception::class)
     fun connect(settings: MailSettings): SmtpChannel
 }
+
+private val enhancedStatus = Regex("""^([45]\.[0-9]{1,3}\.[0-9]{1,3})(?:\s|$)""")
 
 class SmtpSender {
     /** Blocking operation. The caller opens the connection on a worker thread. */
@@ -53,7 +55,8 @@ class SmtpSender {
                 repeat(100) {
                     val line = channel.line()
                     val actual = line.take(3).toIntOrNull() ?: error("Invalid SMTP reply")
-                    if (actual in 400..599) throw SmtpRejection(actual, authenticating)
+                    if (actual in 400..599) throw SmtpRejection(actual, authenticating,
+                        enhancedStatus.find(line.drop(4))?.groupValues?.get(1))
                     check(actual == code) { "Unexpected SMTP reply" }
                     lines += line.drop(4).uppercase()
                     if (line.length == 3 || line.getOrNull(3) == ' ') return lines
@@ -79,7 +82,8 @@ class SmtpSender {
                 extensions = command("EHLO thoughtmail.local", 250)
             }
             if (extensions.none { it.startsWith("AUTH ") && "PLAIN" in it.split(' ') }) throw SmtpAuthUnavailable()
-            val auth = "\u0000${settings.username}\u0000${settings.password}".encodeToByteArray()
+            val password = if (settings.gmail) settings.password.filterNot(Char::isWhitespace) else settings.password
+            val auth = "\u0000${settings.username}\u0000${password}".encodeToByteArray()
             channel.write("AUTH PLAIN " + Base64.encode(auth) + "\r\n")
             reply(235, authenticating = true)
             command("MAIL FROM:<${settings.address}>", 250)

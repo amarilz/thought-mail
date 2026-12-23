@@ -18,12 +18,12 @@ internal enum class Stage(val problem: String = "") {
     UNAVAILABLE("Mail server temporarily unavailable"), UNSUPPORTED("SMTP authentication method unavailable")
 }
 
-internal data class Entry(val name: String, val stage: Stage) {
+internal data class Entry(val name: String, val stage: Stage, val diagnostic: String = "") {
     val created = name.substringBefore('-').toLong()
     val timestamp: String get() = Instant.fromEpochMilliseconds(created).toString().take(19).replace('T', ' ')
     val id get() = name.substringBeforeLast('-').substringAfter('-')
     val duration get() = name.removeSuffix(".m4a").substringAfterLast('-').toLong()
-    val filename get() = if (stage == Stage.PENDING) name else "$name.${stage.name}"
+    val filename get() = if (stage == Stage.PENDING) name else "$name.${stage.name}" + if (diagnostic.isEmpty()) "" else "~$diagnostic"
 }
 
 private class QueuePersistenceFailure(cause: Exception) : Exception(cause)
@@ -39,12 +39,13 @@ internal class Outbox(directory: String) {
             val end = name.indexOf(".m4a")
             if (end < 0) return@mapNotNull null
             val base = name.take(end + 4)
-            val stage = if (name == base) Stage.PENDING else Stage.valueOf(name.substring(end + 5))
-            Entry(base, stage)
+            val suffix = name.removePrefix(base).removePrefix(".")
+            val stage = if (suffix.isEmpty()) Stage.PENDING else Stage.valueOf(suffix.substringBefore('~'))
+            Entry(base, stage, suffix.substringAfter('~', ""))
         }.sortedWith(compareBy({ it.stage == Stage.PENDING }, { it.created }, { it.name }))
     }
-    fun move(entry: Entry, stage: Stage): Entry {
-        val next = entry.copy(stage = stage)
+    fun move(entry: Entry, stage: Stage, diagnostic: String = ""): Entry {
+        val next = entry.copy(stage = stage, diagnostic = diagnostic)
         try {
             fs.atomicMove(path(entry), path(next))
         } catch (e: Exception) {
@@ -56,7 +57,7 @@ internal class Outbox(directory: String) {
     fun remove(entry: Entry) = fs.delete(path(entry), mustExist = true)
 }
 
-data class WaitingNote(val name: String, val timestamp: String, val duration: Long, val status: String)
+data class WaitingNote(val name: String, val timestamp: String, val duration: Long, val status: String, val diagnostic: String = "")
 data class QueueState(val notes: List<WaitingNote> = emptyList(), val problem: String = "",
                       val configured: Boolean = false, val sending: String? = null, val sent: Boolean = false)
 
@@ -131,7 +132,7 @@ class DeliveryQueue internal constructor(directory: String, private val vault: S
                     it.stage.problem.isNotEmpty() -> "Failed"
                     else -> "Pending"
                 }
-                WaitingNote(it.name, it.timestamp, it.duration, status)
+                WaitingNote(it.name, it.timestamp, it.duration, status, it.diagnostic)
             }
             current.value = QueueState(notes, if (storageError) "Couldn’t update queue" else head?.stage?.problem.orEmpty(),
                 configured, active, current.value.sent && notes.isEmpty())
@@ -158,6 +159,7 @@ class DeliveryQueue internal constructor(directory: String, private val vault: S
     private fun transmit(attempt: Entry, settings: MailSettings, second: Boolean): Entry {
         var entry = attempt
         val audio = files.audio(entry)
+        var diagnostic = ""
         val outcome = try {
             val channel = factory.connect(settings)
             SmtpSender().deliver(channel, settings, audio, entry.id, entry.timestamp,
@@ -167,6 +169,8 @@ class DeliveryQueue internal constructor(directory: String, private val vault: S
         } catch (e: QueuePersistenceFailure) {
             throw e
         } catch (e: SmtpRejection) {
+            // Persist only protocol codes. A provider may echo sensitive data in free-form text.
+            diagnostic = listOfNotNull(e.code.toString(), e.status).joinToString(" ")
             when {
                 e.authenticating && e.code in 500..599 || e.code == 530 -> Stage.AUTH
                 e.code in 400..499 -> Stage.UNAVAILABLE
@@ -185,6 +189,6 @@ class DeliveryQueue internal constructor(directory: String, private val vault: S
                 else -> Stage.CONNECTION
             }
         }
-        return files.move(entry, outcome)
+        return files.move(entry, outcome, diagnostic)
     }
 }
