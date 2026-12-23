@@ -1,6 +1,5 @@
 package com.amarildo.thoughtmail
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -17,6 +16,23 @@ import kotlinx.coroutines.delay
 private fun timer(ms: Long): String {
     val seconds = ms / 1000
     return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
+}
+
+private val nightColors = darkColorScheme(
+    background = Color(0xff101816), onBackground = Color(0xffedf5f0),
+    surface = Color(0xff101816), onSurface = Color(0xffedf5f0),
+    onSurfaceVariant = Color(0xffbfcec6), outline = Color(0xff8c9f94),
+    primary = Color(0xff94ddbd), onPrimary = Color(0xff073828),
+    secondaryContainer = Color(0xff304d40), onSecondaryContainer = Color(0xffd5f7e4),
+    error = Color(0xffffb4a8), onError = Color(0xff5d160e)
+)
+
+@Composable
+private fun ThoughtMailTheme(content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = nightColors) {
+        Surface(modifier = Modifier.fillMaxSize(), color = nightColors.background,
+            contentColor = nightColors.onBackground, content = content)
+    }
 }
 
 @Composable
@@ -39,10 +55,10 @@ fun App(vault: SettingsVault, controller: CaptureController, queue: DeliveryQueu
     backHandler(settings || showQueue || state.phase == CapturePhase.REVIEW) {
         if (settings) settings = false else if (showQueue) showQueue = false else discardDialog = true
     }
-    MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xff195748), background = Color(0xfffaf7ef))) {
+    ThoughtMailTheme {
         if (settings) {
             EmailSettings(vault, { settings = false }) { settings = false; queue.settingsSaved() }
-            return@MaterialTheme
+            return@ThoughtMailTheme
         }
         if (showQueue) {
             Column(Modifier.fillMaxSize().safeContentPadding().padding(24.dp)) {
@@ -66,9 +82,9 @@ fun App(vault: SettingsVault, controller: CaptureController, queue: DeliveryQueu
                     confirmButton = { TextButton(onClick = { deletion = null; queue.delete(note.name) }) { Text("Delete") } },
                     dismissButton = { TextButton(onClick = { deletion = null }) { Text("Cancel") } })
             }
-            return@MaterialTheme
+            return@ThoughtMailTheme
         }
-        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeContentPadding().padding(24.dp),
+        Column(Modifier.fillMaxSize().safeContentPadding().padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
@@ -85,7 +101,7 @@ fun App(vault: SettingsVault, controller: CaptureController, queue: DeliveryQueu
                     Text("${timer(elapsed)} / 1:00", style = MaterialTheme.typography.displaySmall)
                     Spacer(Modifier.height(24.dp))
                     Button(onClick = controller::stop, modifier = Modifier.size(148.dp), shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xff963c32))) { Text("Stop", fontSize = 24.sp) }
+                        colors = ButtonDefaults.buttonColors(containerColor = nightColors.error, contentColor = nightColors.onError)) { Text("Stop", fontSize = 24.sp) }
                 }
                 CapturePhase.REVIEW -> {
                     Text(timer(state.durationMs), style = MaterialTheme.typography.displaySmall)

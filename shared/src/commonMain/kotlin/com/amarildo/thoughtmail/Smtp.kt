@@ -99,7 +99,7 @@ class SmtpSender {
             val headers = listOf(
                 "Date: $date",
                 "From: ${settings.address}", "To: ${settings.address}",
-                "Subject: [ThoughtMail] Voice note - $timestamp",
+                "Subject: [ThoughtMail] $timestamp",
                 "Message-ID: <$id@thoughtmail.local>", "MIME-Version: 1.0",
                 "Content-Type: multipart/mixed; boundary=\"$boundary\"", "",
                 "--$boundary", "Content-Type: text/plain; charset=UTF-8", "",

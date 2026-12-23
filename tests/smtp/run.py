@@ -61,7 +61,7 @@ class Session(socketserver.StreamRequestHandler):
         assert message["From"] == message["To"] == ADDRESS
         identifier = str(message["Message-ID"])
         second = "13" if "-next@" in identifier else "12"
-        assert message["Subject"] == f"[ThoughtMail] Voice note - 2026-01-01 10:11:{second}"
+        assert message["Subject"] == f"[ThoughtMail] 2026-01-01 10:11:{second}"
         assert part.get_filename() == f"recording_202601011011{second}.m4a"
         assert part.get_content_type() == "audio/mp4"
         assert part.get_payload(decode=True) == self.server.audio

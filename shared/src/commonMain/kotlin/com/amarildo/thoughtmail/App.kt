@@ -32,49 +32,47 @@ fun EmailSettings(vault: SettingsVault, onDone: () -> Unit, onSaved: () -> Unit)
     var username by remember { mutableStateOf(saved?.username.orEmpty()) }
     var password by remember { mutableStateOf(saved?.password.orEmpty()) }
     var status by remember { mutableStateOf(if (loaded.isFailure) "Couldn’t load settings" else "") }
-    MaterialTheme {
-        Column(Modifier.fillMaxSize().safeContentPadding().verticalScroll(rememberScrollState()).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = onDone) { Text("Back") }
-            Text("Email settings", style = MaterialTheme.typography.headlineMedium)
-            Row {
-                FilterChip(gmail, { gmail = true }, { Text("Gmail") })
-                Spacer(Modifier.width(8.dp))
-                FilterChip(!gmail, { gmail = false }, { Text("Other provider") })
-            }
-            OutlinedTextField(email, {
-                if (username == email) username = it
-                email = it
-            }, label = { Text("Email address") }, singleLine = true)
-            if (!gmail) {
-                OutlinedTextField(host, { host = it }, label = { Text("SMTP host") }, singleLine = true)
-                Row {
-                    FilterChip(!startTls, { startTls = false; port = "465" }, { Text("TLS") })
-                    Spacer(Modifier.width(8.dp))
-                    FilterChip(startTls, { startTls = true; port = "587" }, { Text("STARTTLS") })
-                }
-                OutlinedTextField(port, { port = it }, label = { Text("Port") }, singleLine = true)
-                OutlinedTextField(username, { username = it }, label = { Text("SMTP username") }, singleLine = true)
-            }
-            OutlinedTextField(password, { password = it }, label = { Text(if (gmail) "App password" else "Password") },
-                visualTransformation = PasswordVisualTransformation(), singleLine = true)
-            if (gmail) Text("Use the 16-character app password from your Google Account. This requires 2-Step Verification.")
-            Button(onClick = {
-                val settings = MailSettings(gmail, email.trim(), if (gmail) "smtp.gmail.com" else host.trim(),
-                    if (gmail) 465 else port.toIntOrNull() ?: 0, !gmail && startTls,
-                    if (gmail) email.trim() else username.trim(), password)
-                status = try {
-                    settings.validate()
-                    vault.save(settings.pack())
-                    onSaved()
-                    "Settings saved"
-                } catch (_: IllegalArgumentException) {
-                    "Check your email settings"
-                } catch (_: Exception) {
-                    "Couldn’t save settings"
-                }
-            }) { Text("Save") }
-            if (status.isNotEmpty()) Text(status)
+    Column(Modifier.fillMaxSize().safeContentPadding().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = onDone) { Text("Back") }
+        Text("Email settings", style = MaterialTheme.typography.headlineMedium)
+        Row {
+            FilterChip(gmail, { gmail = true }, { Text("Gmail") })
+            Spacer(Modifier.width(8.dp))
+            FilterChip(!gmail, { gmail = false }, { Text("Other provider") })
         }
+        OutlinedTextField(email, {
+            if (username == email) username = it
+            email = it
+        }, label = { Text("Email address") }, singleLine = true)
+        if (!gmail) {
+            OutlinedTextField(host, { host = it }, label = { Text("SMTP host") }, singleLine = true)
+            Row {
+                FilterChip(!startTls, { startTls = false; port = "465" }, { Text("TLS") })
+                Spacer(Modifier.width(8.dp))
+                FilterChip(startTls, { startTls = true; port = "587" }, { Text("STARTTLS") })
+            }
+            OutlinedTextField(port, { port = it }, label = { Text("Port") }, singleLine = true)
+            OutlinedTextField(username, { username = it }, label = { Text("SMTP username") }, singleLine = true)
+        }
+        OutlinedTextField(password, { password = it }, label = { Text(if (gmail) "App password" else "Password") },
+            visualTransformation = PasswordVisualTransformation(), singleLine = true)
+        if (gmail) Text("Use the 16-character app password from your Google Account. This requires 2-Step Verification.")
+        Button(onClick = {
+            val settings = MailSettings(gmail, email.trim(), if (gmail) "smtp.gmail.com" else host.trim(),
+                if (gmail) 465 else port.toIntOrNull() ?: 0, !gmail && startTls,
+                if (gmail) email.trim() else username.trim(), password)
+            status = try {
+                settings.validate()
+                vault.save(settings.pack())
+                onSaved()
+                "Settings saved"
+            } catch (_: IllegalArgumentException) {
+                "Check your email settings"
+            } catch (_: Exception) {
+                "Couldn’t save settings"
+            }
+        }) { Text("Save") }
+        if (status.isNotEmpty()) Text(status)
     }
 }
