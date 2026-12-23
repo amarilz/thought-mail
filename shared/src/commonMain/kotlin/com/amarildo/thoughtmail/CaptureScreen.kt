@@ -7,6 +7,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -104,7 +106,23 @@ fun App(vault: SettingsVault, controller: CaptureController, queue: DeliveryQueu
                         colors = ButtonDefaults.buttonColors(containerColor = nightColors.error, contentColor = nightColors.onError)) { Text("Stop", fontSize = 24.sp) }
                 }
                 CapturePhase.REVIEW -> {
-                    Text(timer(state.durationMs), style = MaterialTheme.typography.displaySmall)
+                    var scrub by remember { mutableStateOf<Long?>(null) }
+                    LaunchedEffect(state.playing) {
+                        while (state.playing) {
+                            controller.refreshPosition()
+                            delay(100)
+                        }
+                    }
+                    val position = scrub ?: state.positionMs
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(timer(position))
+                        Text(timer(state.durationMs))
+                    }
+                    Slider(value = position.toFloat(),
+                        onValueChange = { scrub = it.toLong() },
+                        onValueChangeFinished = { scrub?.let(controller::seek); scrub = null },
+                        valueRange = 0f..state.durationMs.coerceAtLeast(1).toFloat(),
+                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Playback position" })
                     Spacer(Modifier.height(24.dp))
                     OutlinedButton(onClick = controller::togglePlayback) { Text(if (state.playing) "Pause" else "Play") }
                     Spacer(Modifier.height(16.dp))

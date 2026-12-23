@@ -122,23 +122,34 @@ class AndroidCapture(private val context: Context) : CaptureAudio {
         events?.failed()
     }
 
-    override fun play() {
+    private var seekTarget: Long? = null
+    override fun playbackPositionMs() = seekTarget ?: player?.currentPosition?.toLong() ?: 0L
+    override fun seek(positionMs: Long) {
+        player?.let {
+            seekTarget = positionMs
+            it.seekTo(positionMs, MediaPlayer.SEEK_CLOSEST)
+        }
+    }
+
+    override fun play(fromMs: Long) {
         val audio = player ?: MediaPlayer().also { media ->
             player = media
             try {
                 media.setDataSource(requireNotNull(file).absolutePath)
                 media.prepare()
-                media.setOnCompletionListener { releasePlayer(); events?.playbackStopped() }
+                media.setOnSeekCompleteListener { if (it === player) seekTarget = null }
+                media.setOnCompletionListener { if (it === player) { releasePlayer(); events?.playbackFinished() } }
                 media.setOnErrorListener { _, _, _ -> releasePlayer(); events?.playbackStopped(); true }
             } catch (e: Exception) {
                 releasePlayer()
                 throw e
             }
         }
+        if (audio.currentPosition.toLong() != fromMs || seekTarget != null) seek(fromMs)
         audio.start()
     }
     override fun pause() { player?.let { if (it.isPlaying) it.pause() } }
-    private fun releasePlayer() { player?.release(); player = null }
+    private fun releasePlayer() { player?.release(); player = null; seekTarget = null }
     override fun confirm() {
         releasePlayer()
         val draft = requireNotNull(file)

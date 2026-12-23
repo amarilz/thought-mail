@@ -95,7 +95,11 @@ final class AppleCapture: NSObject, CaptureAudio, AVAudioRecorderDelegate, AVAud
 
     private func deactivate() { try? session.setActive(false, options: .notifyOthersOnDeactivation) }
 
-    func play() throws {
+    func playbackPositionMs() -> Int64 { Int64((player?.currentTime ?? 0) * 1000) }
+
+    func seek(positionMs: Int64) { player?.currentTime = Double(positionMs) / 1000 }
+
+    func play(fromMs: Int64) throws {
         guard let draft else { throw CocoaError(.fileNoSuchFile) }
         try session.setCategory(.playback)
         try session.setActive(true)
@@ -104,6 +108,7 @@ final class AppleCapture: NSObject, CaptureAudio, AVAudioRecorderDelegate, AVAud
                 player = try AVAudioPlayer(contentsOf: draft)
                 player?.delegate = self
             }
+            seek(positionMs: fromMs)
             guard player?.play() == true else { throw CocoaError(.fileReadUnknown) }
         } catch {
             deactivate()
@@ -116,9 +121,10 @@ final class AppleCapture: NSObject, CaptureAudio, AVAudioRecorderDelegate, AVAud
     }
 
     func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        guard self.player === player else { return }
         self.player = nil
         deactivate()
-        events?.playbackStopped()
+        if flag { events?.playbackFinished() } else { events?.playbackStopped() }
     }
 
     @objc private func background() {

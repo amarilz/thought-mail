@@ -10,7 +10,10 @@ class CaptureControllerTest {
         var playing = false
         override fun start(events: AudioEvents) { this.events = events }
         override fun stop() = events.finished(1500)
-        override fun play() { playing = true }
+        var position = 0L
+        override fun play(fromMs: Long) { position = fromMs; playing = true }
+        override fun playbackPositionMs() = position
+        override fun seek(positionMs: Long) { position = positionMs }
         override fun pause() { playing = false }
         override fun confirm() {
             check(!playing)
@@ -49,6 +52,29 @@ class CaptureControllerTest {
         capture.discard()
         assertEquals(CapturePhase.READY, state.phase)
         assertEquals(0, state.pending)
+    }
+
+    @Test fun reviewTracksNativePositionAndSupportsSeekingPausedOrPlaying() {
+        record()
+        capture.stop()
+        capture.seek(500)
+        assertFalse(state.playing)
+        capture.togglePlayback()
+        assertEquals(500L, audio.position)
+        audio.position = 750
+        capture.refreshPosition()
+        assertEquals(750L, state.positionMs)
+        capture.seek(1200)
+        assertEquals(1200L, audio.position)
+        capture.pause()
+        assertEquals(1200L, state.positionMs)
+        capture.togglePlayback()
+        audio.events.playbackFinished()
+        assertEquals(state.durationMs, state.positionMs)
+        capture.togglePlayback()
+        assertEquals(0L, audio.position)
+        capture.discard()
+        assertEquals(0L, state.positionMs)
     }
 
     @Test fun failedConfirmationPreservesDraftAndAllowsRetry() {

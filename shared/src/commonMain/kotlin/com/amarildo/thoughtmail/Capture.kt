@@ -9,6 +9,7 @@ interface AudioEvents {
     fun denied()
     fun finished(durationMs: Long)
     fun failed()
+    fun playbackFinished()
     fun playbackStopped()
 }
 
@@ -16,7 +17,9 @@ interface CaptureAudio {
     fun start(events: AudioEvents)
     fun stop()
     @Throws(Exception::class)
-    fun play()
+    fun play(fromMs: Long)
+    fun playbackPositionMs(): Long
+    fun seek(positionMs: Long)
     fun pause()
     @Throws(Exception::class)
     fun confirm()
@@ -29,6 +32,7 @@ enum class CapturePhase { READY, STARTING, RECORDING, REVIEW }
 data class CaptureState(
     val phase: CapturePhase = CapturePhase.READY,
     val durationMs: Long = 0,
+    val positionMs: Long = 0,
     val playing: Boolean = false,
     val pending: Int = 0,
     val message: String = ""
@@ -64,7 +68,26 @@ class CaptureController(private val audio: CaptureAudio) : AudioEvents {
 
     override fun denied() = ready("Microphone permission required")
     override fun failed() = ready("Recording failed")
+    fun refreshPosition() {
+        val state = current.value
+        if (state.playing) current.value = state.copy(positionMs = audio.playbackPositionMs().coerceIn(0, state.durationMs))
+    }
+
+    fun seek(positionMs: Long) {
+        val state = current.value
+        if (state.phase != CapturePhase.REVIEW) return
+        val target = positionMs.coerceIn(0, state.durationMs)
+        if (state.playing) audio.seek(target)
+        current.value = state.copy(positionMs = target)
+    }
+
+    override fun playbackFinished() {
+        val state = current.value
+        if (state.phase == CapturePhase.REVIEW) current.value = state.copy(playing = false, positionMs = state.durationMs)
+    }
+
     override fun playbackStopped() {
+        refreshPosition()
         current.value = current.value.copy(playing = false)
     }
 
@@ -75,8 +98,10 @@ class CaptureController(private val audio: CaptureAudio) : AudioEvents {
             return
         }
         try {
-            audio.play()
-            current.value = current.value.copy(playing = true, message = "")
+            val state = current.value
+            val start = if (state.positionMs >= state.durationMs) 0L else state.positionMs
+            audio.play(start)
+            current.value = state.copy(playing = true, positionMs = start, message = "")
         } catch (_: Exception) {
             current.value = current.value.copy(message = "Couldn’t play recording")
         }
