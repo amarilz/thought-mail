@@ -16,6 +16,5 @@ if [[ "$serial" != emulator-* ]]; then
     exit 1
 fi
 export ANDROID_SERIAL="$serial"
-./gradlew :shared:testAndroidHostTest :androidApp:connectedIntegrationAndroidTest :shared:assembleAndroidDeviceTest \
-    -Pthoughtmail.integration=true --console=plain
+python3 androidApp/report-test-progress.py "$@"
 exec python3 tests/smtp/run.py --platform android --skip-build

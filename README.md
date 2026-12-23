@@ -37,7 +37,7 @@ Open the repository root in IntelliJ IDEA (or Android Studio), sync Gradle, then
 - **androidIntegrationTest** runs the shared JVM tests, Android capture UI tests and queue-to-SMTP tests. Start one Android emulator first. Its shell entry point is `androidApp/run-integration-tests.sh`.
 - **iosIntegrationTest** runs the shared iOS tests, capture XCTest suite and queue-to-SMTP tests. Its Gradle entry point is `./gradlew :iosIntegrationTest`. The capture suite uses the booted simulator or creates a disposable iPhone 17 when none is booted. With multiple simulators, pass `-PiosSimulator=<UDID>` to Gradle.
 
-The capture runners install a separate `com.amarildo.thoughtmail.integration` app. SMTP fixtures run under their own test identities. Both configurations print test results in the Run tool window and return a failing exit code if any suite fails. Python 3, FFmpeg and OpenSSL with `req -addext` must be available to the IDE process. The Android configuration uses the Shell Script plugin and finds adb on PATH or in the configured Android SDK.
+The capture runners install a separate `com.amarildo.thoughtmail.integration` app. SMTP fixtures run under their own test identities. Both configurations print individual test names, outcomes and durations in the Run tool window. Full device test logs are saved under `build/android-integration/` and `build/ios-integration/`. Both configurations return a failing exit code if any suite fails. Python 3, FFmpeg and OpenSSL with `req -addext` must be available to the IDE process. The Android configuration uses the Shell Script plugin and finds adb on PATH or in the configured Android SDK.
 
 ## GitHub releases
 

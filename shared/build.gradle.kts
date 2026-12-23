@@ -1,3 +1,8 @@
+import org.gradle.api.logging.Logging
+import org.gradle.api.tasks.testing.AbstractTestTask
+import org.gradle.api.tasks.testing.TestDescriptor
+import org.gradle.api.tasks.testing.TestListener
+import org.gradle.api.tasks.testing.TestResult
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -67,4 +72,45 @@ kotlin {
 
 dependencies {
     androidRuntimeClasspath(libs.compose.uiTooling)
+}
+
+class UnitTestProgress(private val platform: String) : TestListener {
+    override fun beforeSuite(suite: TestDescriptor) {
+        if (suite.parent == null) {
+            Logging.getLogger(UnitTestProgress::class.java).lifecycle("[$platform unit] Running shared tests")
+        }
+    }
+
+    override fun beforeTest(test: TestDescriptor) = Unit
+
+    override fun afterTest(test: TestDescriptor, result: TestResult) {
+        val name = test.className?.substringAfterLast('.')?.let { "$it.${test.name}" } ?: test.name
+        val outcome = when (result.resultType) {
+            TestResult.ResultType.SUCCESS -> "PASSED"
+            TestResult.ResultType.FAILURE -> "FAILED"
+            TestResult.ResultType.SKIPPED -> "SKIPPED"
+        }
+        val duration = result.endTime - result.startTime
+        Logging.getLogger(UnitTestProgress::class.java).lifecycle("[$platform unit] $name\n\t$outcome ($duration ms)")
+    }
+
+    override fun afterSuite(suite: TestDescriptor, result: TestResult) {
+        if (suite.parent == null) {
+            Logging.getLogger(UnitTestProgress::class.java).lifecycle(
+                "[$platform unit] ${result.testCount} tests · ${result.successfulTestCount} passed · " +
+                    "${result.failedTestCount} failed · ${result.skippedTestCount} skipped",
+            )
+        }
+    }
+}
+
+tasks.withType<AbstractTestTask>().configureEach {
+    val platform = when (name) {
+        "testAndroidHostTest" -> "Android"
+        "iosSimulatorArm64Test" -> "iOS"
+        else -> return@configureEach
+    }
+    addTestListener(UnitTestProgress(platform))
+    // Execute the unit tests on each verification run while retaining incremental compilation.
+    outputs.upToDateWhen { false }
 }

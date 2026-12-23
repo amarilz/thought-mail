@@ -12,6 +12,7 @@ import socketserver
 import ssl
 import subprocess
 import tempfile
+import time
 import threading
 from email.parser import BytesParser
 
@@ -85,6 +86,18 @@ class Session(socketserver.StreamRequestHandler):
 
 
 @contextlib.contextmanager
+def timed_test(name):
+    print(name, flush=True)
+    start = time.monotonic()
+    try:
+        yield
+    except Exception:
+        print(f"\tFAILED ({time.monotonic() - start:.2f} s)", flush=True)
+        raise
+    print(f"\tPASSED ({time.monotonic() - start:.2f} s)", flush=True)
+
+
+@contextlib.contextmanager
 def receiver(tls, token, audio, starttls):
     with socketserver.TCPServer(("127.0.0.1", 0), Session) as server:
         server.starttls, server.tls = starttls, tls
@@ -113,13 +126,14 @@ def run_android(config, root):
         extras = [v for k, value in args.items() for v in ("-e", k, str(value))]
         package = "com.amarildo.thoughtmail.shared.test"
         for method in ["savesSyntheticSetting", "sendsAudioWithBothTlsModes"]:
-            run(*adb, "shell", "am", "force-stop", package)
-            result = run(*adb, "shell", "am", "instrument", "-w", *extras, "-e", "class",
-                         f"com.amarildo.thoughtmail.SmtpIntegrationTest#{method}",
-                         f"{package}/androidx.test.runner.AndroidJUnitRunner",
-                         capture_output=True, text=True, timeout=120)
-            if "OK (1 test)" not in result.stdout:
-                raise RuntimeError(result.stdout)
+            with timed_test(f"[Android SMTP] SmtpIntegrationTest.{method}"):
+                run(*adb, "shell", "am", "force-stop", package)
+                result = run(*adb, "shell", "am", "instrument", "-w", *extras, "-e", "class",
+                             f"com.amarildo.thoughtmail.SmtpIntegrationTest#{method}",
+                             f"{package}/androidx.test.runner.AndroidJUnitRunner",
+                             capture_output=True, text=True, timeout=120)
+                if "OK (1 test)" not in result.stdout:
+                    raise RuntimeError(result.stdout)
 
 
 def run_ios(config, root, work):
@@ -153,9 +167,10 @@ def run_ios(config, root, work):
         fixture = Path(container) / "Documents/fixture.json"
         fixture.write_text(json.dumps(config))
         for stage in ["save", "send"]:
-            run("xcrun", "simctl", "launch", "--console", device, bundle_id, stage, timeout=90)
-            if not (fixture.parent / stage).exists():
-                raise RuntimeError(f"iOS fixture did not complete {stage}")
+            with timed_test(f"[iOS SMTP] SmtpProbe.{stage}"):
+                run("xcrun", "simctl", "launch", "--console", device, bundle_id, stage, timeout=90)
+                if not (fixture.parent / stage).exists():
+                    raise RuntimeError(f"iOS fixture did not complete {stage}")
     finally:
         run("xcrun", "simctl", "delete", device)
 
