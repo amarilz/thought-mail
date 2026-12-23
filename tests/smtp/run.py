@@ -1,4 +1,5 @@
 """Run four deliveries through the platform adapters against loopback-only SMTP."""
+import argparse
 import base64
 import contextlib
 import email.policy
@@ -58,11 +59,20 @@ class Session(socketserver.StreamRequestHandler):
         message = BytesParser(policy=email.policy.default).parsebytes(b"".join(lines))
         part, = message.iter_attachments()
         assert message["From"] == message["To"] == ADDRESS
-        assert message["Subject"] == "[ThoughtMail] Voice note - 2026-01-01 10:11:12"
-        assert part.get_filename() == "recording_20260101101112.m4a"
+        identifier = str(message["Message-ID"])
+        second = "13" if "-next@" in identifier else "12"
+        assert message["Subject"] == f"[ThoughtMail] Voice note - 2026-01-01 10:11:{second}"
+        assert part.get_filename() == f"recording_202601011011{second}.m4a"
         assert part.get_content_type() == "audio/mp4"
         assert part.get_payload(decode=True) == self.server.audio
-        self.server.receipts.append(str(message["Message-ID"]))
+        self.server.receipts.append(identifier)
+        attempt = self.server.receipts.count(identifier)
+        if "-next@" not in identifier:
+            if not self.server.starttls and attempt <= 2:
+                return  # Drop the connection after receiving the complete message.
+            if self.server.starttls and attempt == 1:
+                self.wfile.write(b"550 Message refused\r\n")
+                return
         self.wfile.write(b"250 Accepted\r\n")
 
     def expect(self, command):
@@ -150,7 +160,14 @@ def run_ios(config, root, work):
 
 def main():
     os.chdir(ROOT)
-    run("./gradlew", ":shared:linkDebugFrameworkIosSimulatorArm64", ":shared:assembleAndroidDeviceTest")
+    options = argparse.ArgumentParser(description=__doc__)
+    options.add_argument("--platform", choices=["android", "ios", "both"], default="both")
+    options.add_argument("--skip-build", action="store_true", help="Use platform artifacts already built by the integration runner")
+    args = options.parse_args()
+    platforms = ["android", "ios"] if args.platform == "both" else [args.platform]
+    tasks = {"android": ":shared:assembleAndroidDeviceTest", "ios": ":shared:linkDebugFrameworkIosSimulatorArm64"}
+    if not args.skip_build:
+        run("./gradlew", *(tasks[platform] for platform in platforms))
     with tempfile.TemporaryDirectory(prefix="thoughtmail-smtp-") as directory:
         work = Path(directory)
         cert, key = work / "cert.pem", work / "key.pem"
@@ -167,14 +184,17 @@ def main():
         with receiver(tls, token, audio, False) as implicit, receiver(tls, token, audio, True) as starttls:
             config = dict(implicit=implicit.server_address[1], starttls=starttls.server_address[1],
                           token=token, audio=base64.b64encode(audio).decode())
-            for platform in ["android", "ios"]:
+            for platform in platforms:
                 if platform == "android":
                     run_android(config, cert)
                 else:
                     run_ios(config, cert, work)
                 for mode, server in [("implicit", implicit), ("starttls", starttls)]:
-                    assert server.receipts.count(f"<{platform}-{mode}@thoughtmail.local>") == 1
-                    print(f"PASS {platform} {mode}: authenticated delivery, identical AAC attachment", flush=True)
+                    first = f"<{platform}-{mode}@thoughtmail.local>"
+                    following = f"<{platform}-{mode}-next@thoughtmail.local>"
+                    expected = [first] * (3 if mode == "implicit" else 2) + [following]
+                    assert [item for item in server.receipts if item.startswith(f"<{platform}-")] == expected
+                    print(f"PASS {platform} {mode}: FIFO delivery, retry policy and identical AAC attachments", flush=True)
 
 
 if __name__ == "__main__":
