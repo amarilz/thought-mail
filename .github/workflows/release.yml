@@ -1,0 +1,72 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out release commit and tags
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Publish source release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          version="$(awk -F= '
+            $1 ~ /^[[:space:]]*MARKETING_VERSION[[:space:]]*$/ {
+              sub(/\/\/.*/, "", $2)
+              gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2)
+              print $2
+            }
+          ' iosApp/Configuration/Config.xcconfig)"
+          # Xcode also accepts MAJOR.MINOR; publish it as MAJOR.MINOR.0.
+          if [[ "$version" =~ ^[0-9]+\.[0-9]+$ ]]; then version="$version.0"; fi
+          if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo '::error::iosApp/Configuration/Config.xcconfig must define one MARKETING_VERSION in MAJOR.MINOR.PATCH format.'
+            exit 1
+          fi
+          tag="v$version"
+
+          if gh release view "$tag" --json isDraft --jq '.isDraft' > "$RUNNER_TEMP/release-draft"; then
+            if [[ "$(cat "$RUNNER_TEMP/release-draft")" == true ]]; then
+              echo "::error::Release $tag already exists as a draft."
+              exit 1
+            fi
+            echo "Release $tag already exists."
+            exit 0
+          fi
+
+          notes="$RUNNER_TEMP/release-notes.md"
+          python3 .github/scripts/release_notes.py "$tag" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" > "$notes"
+
+          if git show-ref --verify --quiet "refs/tags/$tag"; then
+            if [[ "$(git rev-parse "refs/tags/$tag^{commit}")" != "$GITHUB_SHA" ]]; then
+              echo "::error::Tag $tag already points at a different commit."
+              exit 1
+            fi
+          else
+            git -c user.name='github-actions[bot]' \
+                -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+                tag -a "$tag" "$GITHUB_SHA" -m "Release $tag"
+            git push origin "refs/tags/$tag"
+          fi
+
+          gh release create "$tag" --verify-tag --title "ThoughtMail $version" --notes-file "$notes"
