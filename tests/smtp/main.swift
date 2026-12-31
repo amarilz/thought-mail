@@ -34,7 +34,10 @@ for (mode, port) in [("implicit", fixture.implicit), ("starttls", fixture.startt
     try fixture.audio.write(to: directory.appendingPathComponent("1767262273000-ios-\(mode)-next-1000.m4a"))
     try fixture.audio.write(to: directory.appendingPathComponent("1767262272000-ios-\(mode)-1000.m4a"))
     try vault.save(value: settings.pack())
-    let queue = DeliveryQueue(directory: directory.path, vault: vault, factory: AppleSmtpFactory())
+    final class Fixture: Transcriber {
+        func transcribe(path: String) throws -> String { "Città" }
+    }
+    let queue = DeliveryQueue(directory: directory.path, vault: vault, factory: AppleSmtpFactory(), transcriber: Fixture())
     func state() -> QueueState { queue.state.value as! QueueState }
     queue.setForeground(value: true)
     try waitFor { !state().problem.isEmpty }

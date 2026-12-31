@@ -20,7 +20,23 @@ dependencies {
     debugImplementation(libs.compose.uiTooling)
 }
 
+val asrOutput = layout.buildDirectory.dir("asr")
+val buildAsr by tasks.registering(Exec::class) {
+    val ndk = androidComponents.sdkComponents.ndkDirectory
+    workingDir(rootDir)
+    inputs.dir(rootDir.resolve("native"))
+    outputs.dir(asrOutput)
+    commandLine("bash", "native/build.sh", "android", asrOutput.get().asFile, ndk.get().asFile)
+}
+
+tasks.named("preBuild").configure { dependsOn(buildAsr) }
+
 android {
+    ndkVersion = "28.2.13676358"
+    sourceSets.getByName("main") {
+        assets.srcDir(asrOutput.get().dir("assets").asFile)
+        jniLibs.srcDir(asrOutput.get().dir("jni").asFile)
+    }
     namespace = "com.amarildo.thoughtmail"
     compileSdk {
         version = release(libs.versions.android.compileSdk.get().toInt()) {
@@ -29,12 +45,13 @@ android {
     }
 
     defaultConfig {
+        ndk.abiFilters += "arm64-v8a"
         testInstrumentationRunner = "com.amarildo.thoughtmail.ProgressAndroidJUnitRunner"
         applicationId = "com.amarildo.thoughtmail"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.0.1"
     }
     packaging {
         resources {

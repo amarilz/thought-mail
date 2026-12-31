@@ -1,6 +1,10 @@
 package com.amarildo.thoughtmail
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -34,7 +38,21 @@ fun EmailSettings(vault: SettingsVault, onDone: () -> Unit, onSaved: () -> Unit)
     var status by remember { mutableStateOf(if (loaded.isFailure) "Couldn’t load settings" else "") }
     Column(Modifier.fillMaxSize().safeContentPadding().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(onClick = onDone) { Text("Back") }
+        TextButton(onClick = onDone) {
+            val color = LocalContentColor.current
+            Canvas(Modifier.size(18.dp)) {
+                val direction = if (layoutDirection == LayoutDirection.Ltr) 1f else -1f
+                val tip = center.copy(x = center.x - direction * 6.dp.toPx())
+                val tail = center.copy(x = center.x + direction * 6.dp.toPx())
+                val wing = direction * 5.dp.toPx()
+                val stroke = 1.8.dp.toPx()
+                drawLine(color, tip, tail, stroke, StrokeCap.Round)
+                drawLine(color, tip, tip + Offset(wing, -5.dp.toPx()), stroke, StrokeCap.Round)
+                drawLine(color, tip, tip + Offset(wing, 5.dp.toPx()), stroke, StrokeCap.Round)
+            }
+            Spacer(Modifier.width(6.dp))
+            Text("Back")
+        }
         Text("Email settings", style = MaterialTheme.typography.headlineMedium)
         Row {
             FilterChip(gmail, { gmail = true }, { Text("Gmail") })

@@ -2,7 +2,7 @@
 
 ThoughtMail is a Kotlin Multiplatform app for sending short voice notes to your own inbox. The capture screen opens directly to Record. At the first tap, allow microphone access to start recording. Stop opens the review screen. Play is optional. Confirm moves the complete AAC/M4A file into the private pending directory, and Discard removes the draft after confirmation. Confirmed notes survive relaunch; interrupted drafts may be lost.
 
-Recording continues when the app moves to the background, up to 60 seconds. Playback pauses when the app loses focus. Android uses a microphone foreground service during capture, and iOS uses the audio background mode. Confirmed notes are sent one at a time, oldest first, using the settings current at the start of each attempt. The email subject contains the recording time in UTC, to the second, and the body shows the audio size. An in-flight attempt can finish in the background. New attempts start only in the foreground.
+Recording continues when the app moves to the background, up to 60 seconds. Playback pauses when the app loses focus. Android uses a microphone foreground service during capture, and iOS uses the audio background mode. Confirmed notes are sent one at a time, oldest first, using the settings current at the start of each attempt. The email subject contains the recording time in UTC, to the second, and the body contains the audio size and a mandatory transcript. TinyASR runs on the device and automatically selects Italian or English for each recording. The M4A stays attached. If recognition fails or returns empty text, the note stays in the queue until Retry or Delete. The app stores the transcript privately for retries and deletes it with the note. An in-flight attempt can finish in the background. New attempts start only in the foreground.
 
 The home screen lists waiting notes with their duration and size below Record and shows the reason delivery stopped. Delete removes a note after confirmation. The list is hidden while recording and reviewing. Retry resumes the blocked note. A network failure, interrupted upload or explicit refusal pauses the whole queue across launches. Saving corrected credentials also unlocks an authentication failure. If the complete message was transmitted but the final reply was lost, ThoughtMail automatically retries that note once with the same Message-ID. A second missing reply requires manual Retry. Duplicates are possible. The app persists SMTP acceptance before deleting the audio, so a failed cleanup does not trigger a resend.
 
@@ -14,8 +14,9 @@ Save stores the configuration on the device. Android encrypts it with an Android
 
 ## Build
 
-- Android requires SDK 37.1 and supports Android 11 (API 30) and later. Run `./gradlew :androidApp:assembleDebug` or launch the androidApp configuration in Android Studio.
-- iOS requires Xcode on an Apple Silicon Mac. Open `iosApp/iosApp.xcodeproj` and run the iosApp scheme. The minimum deployment target is iOS 18.5.
+- Both builds require Python 3, curl, and Rust with Cargo (edition 2024). The first build downloads the pinned [TinyASR](https://github.com/dkaraush/tinyasr) source and models into build/asr. The models are bundled for offline use.
+- Android requires NDK 28.2.13676358, the Rust target aarch64-linux-android, an ARM64 device or emulator, SDK 37.1 and supports Android 11 (API 30) and later. Run `./gradlew :androidApp:assembleDebug` or launch the androidApp configuration in Android Studio.
+- iOS requires the Rust targets aarch64-apple-ios and aarch64-apple-ios-sim and Xcode on an Apple Silicon Mac. Open `iosApp/iosApp.xcodeproj` and run the iosApp scheme. The minimum deployment target is iOS 18.5.
 - Both apps use the identifier `com.amarildo.thoughtmail`.
 
 ## Local SMTP integration test

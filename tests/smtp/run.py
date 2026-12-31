@@ -64,7 +64,7 @@ class Session(socketserver.StreamRequestHandler):
         second = "13" if "-next@" in identifier else "12"
         assert message["Subject"] == f"[ThoughtMail] 2026-01-01 10:11:{second}"
         size = f"Audio size: {(len(self.server.audio) + 50) // 100 / 10:.1f} KB"
-        assert size in message.get_body().get_content().splitlines()
+        assert message.get_body().get_content().splitlines() == [size, "", "Città"]
         assert part.get_filename() == f"recording_202601011011{second}.m4a"
         assert part.get_content_type() == "audio/mp4"
         assert part.get_payload(decode=True) == self.server.audio

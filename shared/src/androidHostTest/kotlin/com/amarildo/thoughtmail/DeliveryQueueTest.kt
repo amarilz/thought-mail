@@ -26,7 +26,7 @@ class DeliveryQueueTest {
         override fun save(value: String) { this.value = value }
     }
 
-    private fun queue() = DeliveryQueue(folder.root.path, vault, object : SmtpConnectionFactory {
+    private fun queue(text: String = "Città") = DeliveryQueue(folder.root.path, vault, object : SmtpConnectionFactory {
         override fun connect(settings: MailSettings): SmtpChannel {
             attempts += settings.address
             if (offline) throw EOFException()
@@ -45,7 +45,7 @@ class DeliveryQueueTest {
                 }
             }
         }
-    }, Dispatchers.Unconfined, Dispatchers.Unconfined)
+    }, Transcriber { text }, Dispatchers.Unconfined, Dispatchers.Unconfined)
 
     private fun seed(name: String) = File(folder.root, name).apply { writeText("test audio") }
 
@@ -53,7 +53,32 @@ class DeliveryQueueTest {
         seed(first).writeBytes(ByteArray(482_350))
         seed(next).writeBytes(ByteArray(49))
         queue().setForeground(true)
-        assertEquals(listOf("482.4 KB", "0.0 KB"), messages.map { it.substringAfter("Audio size: ").substringBefore("\r\n") })
+        val bodies = messages.map {
+            val encoded = it.substringAfter("base64\r\n\r\n").substringBefore("--thoughtmail")
+            java.util.Base64.getMimeDecoder().decode(encoded).decodeToString()
+        }
+        assertEquals(listOf("Audio size: 482.4 KB\r\n\r\nCittà", "Audio size: 0.0 KB\r\n\r\nCittà"), bodies)
+    }
+
+    @Test fun blankTranscriptStopsBeforeConnecting() {
+        seed(first)
+        val queue = queue(" ")
+        queue.setForeground(true)
+        assertEquals("Transcription failed", queue.state.value.problem)
+        assertTrue(attempts.isEmpty())
+        assertTrue(File(folder.root, "$first.TRANSCRIPTION").exists())
+    }
+
+    @Test fun retriesReuseSavedTranscriptAfterRelaunch() {
+        seed(first)
+        offline = true
+        queue().setForeground(true)
+        offline = false
+        val restored = queue("")
+        restored.setForeground(true)
+        restored.retry()
+        assertEquals(1, messages.size)
+        assertTrue(folder.root.list()!!.isEmpty())
     }
 
     @Test fun waitingNotesExposeAudioSizeAcrossStages() {

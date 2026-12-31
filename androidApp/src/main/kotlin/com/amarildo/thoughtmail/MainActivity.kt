@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.remember
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,7 +28,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         app.audio.requestPermission = requestMic
         setContent {
-            App(app.vault, app.capture, app.queue) { enabled, action ->
+            val version = remember { packageManager.getPackageInfo(packageName, 0).versionName.orEmpty() }
+            App(app.vault, app.capture, app.queue, version) { enabled, action ->
                 BackHandler(enabled, action)
             }
         }

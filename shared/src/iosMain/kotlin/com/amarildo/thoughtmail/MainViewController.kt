@@ -2,4 +2,10 @@ package com.amarildo.thoughtmail
 
 import androidx.compose.ui.window.ComposeUIViewController
 
-fun MainViewController(vault: SettingsVault, controller: CaptureController, queue: DeliveryQueue) = ComposeUIViewController { App(vault, controller, queue) }
+import platform.Foundation.NSBundle
+
+fun MainViewController(vault: SettingsVault, controller: CaptureController, queue: DeliveryQueue) =
+    ComposeUIViewController {
+        val version = NSBundle.mainBundle.objectForInfoDictionaryKey("CFBundleShortVersionString") as? String
+        App(vault, controller, queue, version.orEmpty())
+    }
