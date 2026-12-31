@@ -46,13 +46,14 @@ internal fun audioSize(bytes: Long): String {
 class SmtpSender {
     /** Blocking operation. The caller opens the connection on a worker thread. */
     @Throws(Exception::class)
-    fun send(channel: SmtpChannel, settings: MailSettings, audio: ByteArray, id: String, timestamp: String) {
-        deliver(channel, settings, audio, id, timestamp, transmitted = {}, accepted = {})
+    fun send(channel: SmtpChannel, settings: MailSettings, audio: ByteArray, id: String, timestamp: String, transcription: String) {
+        deliver(channel, settings, audio, id, timestamp, transcription, transmitted = {}, accepted = {})
     }
 
     internal fun deliver(channel: SmtpChannel, settings: MailSettings, audio: ByteArray, id: String,
-                         timestamp: String, transmitted: () -> Unit, accepted: () -> Unit) {
+                         timestamp: String, transcription: String, transmitted: () -> Unit, accepted: () -> Unit) {
         try {
+            require(transcription.isNotBlank())
             settings.validate()
             require(id.matches(Regex("[a-zA-Z0-9-]{1,80}")))
             require(timestamp.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}")))
@@ -108,8 +109,11 @@ class SmtpSender {
                 "Subject: [ThoughtMail] $timestamp",
                 "Message-ID: <$id@thoughtmail.local>", "MIME-Version: 1.0",
                 "Content-Type: multipart/mixed; boundary=\"$boundary\"", "",
-                "--$boundary", "Content-Type: text/plain; charset=UTF-8", "",
-                "Voice recording captured with ThoughtMail.", "Audio size: ${audioSize(audio.size.toLong())}", "--$boundary",
+                "--$boundary", "Content-Type: text/plain; charset=UTF-8",
+                "Content-Transfer-Encoding: base64", "",
+                Base64.encode("Audio size: ${audioSize(audio.size.toLong())}\r\n\r\n$transcription".encodeToByteArray())
+                    .chunked(76).joinToString("\r\n"),
+                "--$boundary",
                 "Content-Type: audio/mp4", "Content-Disposition: attachment; filename=\"$filename\"",
                 "Content-Transfer-Encoding: base64", ""
             )

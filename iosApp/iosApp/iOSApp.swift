@@ -5,7 +5,7 @@ import Shared
 struct iOSApp: App {
     @Environment(\.scenePhase) private var phase
     private let queue = DeliveryQueue(directory: AppleCapture.pendingDirectory.path,
-                                      vault: KeychainSettings(), factory: AppleSmtpFactory())
+                                      vault: KeychainSettings(), factory: AppleSmtpFactory(), transcriber: AppleTranscriber())
     private let capture = CaptureController(audio: AppleCapture())
 
     var body: some Scene {

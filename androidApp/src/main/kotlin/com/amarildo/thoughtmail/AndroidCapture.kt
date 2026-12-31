@@ -25,7 +25,7 @@ class ThoughtMailApplication : Application() {
     val queue by lazy {
         DeliveryQueue(File(noBackupFilesDir, "pending").absolutePath, vault, object : SmtpConnectionFactory {
             override fun connect(settings: MailSettings) = AndroidSmtpChannel(settings.host, settings.port)
-        })
+        }, AndroidTranscriber(this))
     }
     val audio by lazy { AndroidCapture(this) }
     val capture by lazy { CaptureController(audio) }

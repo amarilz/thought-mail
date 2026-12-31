@@ -38,7 +38,7 @@ private fun ThoughtMailTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun App(vault: SettingsVault, controller: CaptureController, queue: DeliveryQueue,
+fun App(vault: SettingsVault, controller: CaptureController, queue: DeliveryQueue, version: String,
         backHandler: @Composable (Boolean, () -> Unit) -> Unit = { _, _ -> }) {
     val state by controller.state.collectAsState()
     val delivery by queue.state.collectAsState()
@@ -65,7 +65,11 @@ fun App(vault: SettingsVault, controller: CaptureController, queue: DeliveryQueu
             horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("ThoughtMail", style = MaterialTheme.typography.titleLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("ThoughtMail", Modifier.alignByBaseline(), style = MaterialTheme.typography.titleLarge)
+                    Text(version, Modifier.alignByBaseline(), style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 if (state.phase == CapturePhase.READY) TextButton(onClick = { settings = true }) {
                     Text(if (delivery.configured) "Email settings" else "Set up email")
                 }
